@@ -30,17 +30,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not download CV: ' + fileError?.message }, { status: 500 })
     }
 
-    const cvText = (await fileData.text()).slice(0, 3000)
+    const arrayBuffer = await fileData.arrayBuffer()
+    const buffer = Buffer.from(arrayBuffer)
+
+    let cvText = ''
+    try {
+      const pdfParse = require('pdf-parse')
+      const pdfData = await pdfParse(buffer)
+      cvText = pdfData.text.slice(0, 3000)
+    } catch {
+      cvText = buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').slice(0, 3000)
+    }
+
     const jobText = jobDescription.slice(0, 2000)
 
-    const prompt = `Analyze this CV against the job description. Return ONLY raw JSON, no markdown.
+    const prompt = `Analyze this CV against the job description. Return ONLY raw JSON, no markdown, no code blocks.
 
-CV: ${cvText}
+CV Content:
+${cvText}
 
-Job: ${jobText}
+Job Description:
+${jobText}
 
-Return exactly:
-{"ats_score":85,"missing_keywords":["keyword1","keyword2"],"summary_improvement":"improved summary here","experience_improvements":"specific suggestions here","skills_to_add":["skill1","skill2"],"cover_letter":"cover letter here"}`
+Return exactly this JSON structure:
+{"ats_score":75,"missing_keywords":["keyword1","keyword2"],"summary_improvement":"improved summary here","experience_improvements":"specific suggestions here","skills_to_add":["skill1","skill2"],"cover_letter":"full cover letter here"}`
 
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -72,7 +85,7 @@ Return exactly:
       if (jsonMatch) {
         analysis = JSON.parse(jsonMatch[0])
       } else {
-        return NextResponse.json({ error: 'Failed to parse AI response', rawText: text, aiData: aiData }, { status: 500 })
+        return NextResponse.json({ error: 'Failed to parse AI response: ' + text }, { status: 500 })
       }
     }
 
