@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
+export const maxDuration = 30
+
 export async function POST(request: NextRequest) {
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -28,25 +30,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not download CV: ' + fileError?.message }, { status: 500 })
     }
 
-    const cvText = await fileData.text()
+    const cvText = (await fileData.text()).slice(0, 3000)
+    const jobText = jobDescription.slice(0, 2000)
 
-    const prompt = `You are an expert CV analyzer and career coach. Analyze this CV against the job description and return ONLY a JSON object with no markdown, no code blocks, just raw JSON.
+    const prompt = `Analyze this CV against the job description. Return ONLY raw JSON, no markdown.
 
-CV Content:
-${cvText}
+CV: ${cvText}
 
-Job Description:
-${jobDescription}
+Job: ${jobText}
 
-Return this exact JSON structure:
-{
-  "ats_score": <number 0-100>,
-  "missing_keywords": [<list of important keywords from job description missing in CV>],
-  "summary_improvement": "<improved professional summary>",
-  "experience_improvements": "<specific suggestions to improve work experience section>",
-  "skills_to_add": [<list of skills to add>],
-  "cover_letter": "<a tailored cover letter for this role>"
-}`
+Return exactly:
+{"ats_score":85,"missing_keywords":["keyword1","keyword2"],"summary_improvement":"improved summary here","experience_improvements":"specific suggestions here","skills_to_add":["skill1","skill2"],"cover_letter":"cover letter here"}`
 
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -57,6 +51,8 @@ Return this exact JSON structure:
       body: JSON.stringify({
         model: 'llama-3.3-70b-versatile',
         messages: [{ role: 'user', content: prompt }],
+        max_tokens: 1500,
+        temperature: 0.3,
       }),
     })
 
@@ -69,7 +65,8 @@ Return this exact JSON structure:
 
     let analysis
     try {
-      analysis = JSON.parse(text)
+      const cleaned = text.replace(/```json|```/g, '').trim()
+      analysis = JSON.parse(cleaned)
     } catch {
       const jsonMatch = text.match(/\{[\s\S]*\}/)
       if (jsonMatch) {
