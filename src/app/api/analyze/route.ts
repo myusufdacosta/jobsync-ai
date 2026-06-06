@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
 
     const { data: cvData, error: cvError } = await supabase
       .from('cvs')
-      .select('file_url')
+      .select('file_url, extracted_text')
       .eq('id', cvId)
       .single()
 
@@ -22,24 +22,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'CV not found: ' + cvError?.message }, { status: 404 })
     }
 
-    const { data: fileData, error: fileError } = await supabase.storage
-      .from('cvs')
-      .download(cvData.file_url)
+    const cvText = cvData.extracted_text || ''
 
-    if (fileError || !fileData) {
-      return NextResponse.json({ error: 'Could not download CV: ' + fileError?.message }, { status: 500 })
-    }
-
-    const arrayBuffer = await fileData.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-
-    let cvText = ''
-    try {
-      const pdfParse = require('pdf-parse')
-      const pdfData = await pdfParse(buffer)
-      cvText = pdfData.text.slice(0, 3000)
-    } catch {
-      cvText = buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').slice(0, 3000)
+    if (!cvText) {
+      return NextResponse.json({ error: 'No CV text found. Please re-upload your CV.' }, { status: 400 })
     }
 
     const jobText = jobDescription.slice(0, 2000)
@@ -47,7 +33,7 @@ export async function POST(request: NextRequest) {
     const prompt = `Analyze this CV against the job description. Return ONLY raw JSON, no markdown, no code blocks.
 
 CV Content:
-${cvText}
+${cvText.slice(0, 3000)}
 
 Job Description:
 ${jobText}
