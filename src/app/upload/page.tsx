@@ -4,6 +4,23 @@ import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 
+async function extractTextFromPDF(file: File): Promise<string> {
+  const arrayBuffer = await file.arrayBuffer()
+  const pdfjsLib = await import('pdfjs-dist')
+  pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`
+  
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise
+  let text = ''
+  
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i)
+    const content = await page.getTextContent()
+    text += content.items.map((item: any) => item.str).join(' ') + '\n'
+  }
+  
+  return text
+}
+
 export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -33,9 +50,24 @@ export default function UploadPage() {
       return
     }
 
+    let extractedText = ''
+    try {
+      if (file.type === 'application/pdf') {
+        extractedText = await extractTextFromPDF(file)
+      } else {
+        extractedText = await file.text()
+      }
+    } catch (e) {
+      console.error('Text extraction failed:', e)
+    }
+
     const { error: dbError } = await supabase
       .from('cvs')
-      .insert({ user_id: user.id, file_url: fileName })
+      .insert({ 
+        user_id: user.id, 
+        file_url: fileName,
+        extracted_text: extractedText.slice(0, 5000)
+      })
 
     if (dbError) {
       setError(dbError.message)
@@ -104,7 +136,7 @@ export default function UploadPage() {
           disabled={!file || uploading}
           className="w-full mt-6 bg-purple-600 hover:bg-purple-500 text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50"
         >
-          {uploading ? 'Uploading...' : 'Upload & Continue →'}
+          {uploading ? 'Extracting & uploading...' : 'Upload & Continue →'}
         </button>
       </div>
     </div>
