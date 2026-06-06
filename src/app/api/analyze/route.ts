@@ -72,7 +72,7 @@ Return exactly:
       if (jsonMatch) {
         analysis = JSON.parse(jsonMatch[0])
       } else {
-        return NextResponse.json({ error: 'Failed to parse AI response: ' + text }, { status: 500 })
+        return NextResponse.json({ error: 'Failed to parse AI response', rawText: text, aiData: aiData }, { status: 500 })
       }
     }
 
