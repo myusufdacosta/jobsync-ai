@@ -1,21 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import Anthropic from '@anthropic-ai/sdk'
+import { createClient } from '@/lib/server'
+import { checkFreeLimit } from '@/lib/check-limit'
 
 export const maxDuration = 30
 
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+
 export async function POST(request: NextRequest) {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  // Authenticated, cookie-aware Supabase client (was: anon client with no session)
+  const supabase = await createClient()
 
   try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    }
+
+    // Free-tier limit check — Pro users skip this entirely.
+    const limit = await checkFreeLimit(supabase, user.id)
+    if (!limit.allowed) {
+      return NextResponse.json(
+        {
+          error: `You've used all ${limit.limit} free analyses this month. Upgrade to Pro for unlimited analyses.`,
+          limitReached: true,
+        },
+        { status: 402 } // 402 Payment Required — a real HTTP status, fits well here
+      )
+    }
+
     const { cvId, jobDescription } = await request.json()
 
+    if (!cvId || typeof cvId !== 'string') {
+      return NextResponse.json({ error: 'Missing or invalid cvId' }, { status: 400 })
+    }
+    if (!jobDescription || typeof jobDescription !== 'string' || !jobDescription.trim()) {
+      return NextResponse.json({ error: 'Missing job description' }, { status: 400 })
+    }
+
+    // Ownership check: was previously missing entirely, so any user could
+    // pass any cvId and read someone else's CV text into the analysis.
     const { data: cvData, error: cvError } = await supabase
       .from('cvs')
       .select('file_url, extracted_text')
       .eq('id', cvId)
+      .eq('user_id', user.id)
       .single()
 
     if (cvError || !cvData) {
@@ -41,25 +70,18 @@ ${jobText}
 Return exactly this JSON structure:
 {"ats_score":75,"missing_keywords":["keyword1","keyword2"],"summary_improvement":"improved summary here","experience_improvements":"specific suggestions here","skills_to_add":["skill1","skill2"],"cover_letter":"full cover letter here"}`
 
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.GROQ_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 1500,
-        temperature: 0.3,
-      }),
+    const aiResponse = await anthropic.messages.create({
+      model: 'claude-sonnet-5',
+      max_tokens: 1500,
+      temperature: 0.3,
+      messages: [{ role: 'user', content: prompt }],
     })
 
-    const aiData = await response.json()
-    const text = aiData.choices?.[0]?.message?.content
+    const textBlock = aiResponse.content.find((block) => block.type === 'text')
+    const text = textBlock && 'text' in textBlock ? textBlock.text : undefined
 
     if (!text) {
-      return NextResponse.json({ error: 'No response from AI: ' + JSON.stringify(aiData) }, { status: 500 })
+      return NextResponse.json({ error: 'No response from AI' }, { status: 500 })
     }
 
     let analysis
@@ -78,7 +100,7 @@ Return exactly this JSON structure:
     const { data: savedAnalysis, error: saveError } = await supabase
       .from('analyses')
       .insert({
-        user_id: null,
+        user_id: user.id,
         cv_id: cvId,
         job_description: jobDescription,
         ats_score: analysis.ats_score,

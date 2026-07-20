@@ -15,11 +15,18 @@ function ResultsContent() {
 
   useEffect(() => {
     const getAnalysis = async () => {
-      if (!id) return
+      if (!id) { setLoading(false); return }
+
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) { router.push('/login'); return }
+
+      // Was previously fetching by id alone, so anyone with the URL could
+      // view any user's analysis. Now scoped to the logged-in user.
       const { data } = await supabase
         .from('analyses')
         .select('*')
         .eq('id', id)
+        .eq('user_id', user.id)
         .single()
       if (data) setAnalysis(data)
       setLoading(false)

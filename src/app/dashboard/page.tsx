@@ -6,14 +6,41 @@ import { useRouter } from 'next/navigation'
 
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
+  const [isPro, setIsPro] = useState(false)
+  const [analysesUsed, setAnalysesUsed] = useState(0)
+  const [upgrading, setUpgrading] = useState(false)
+  const [subLoading, setSubLoading] = useState(true)
   const router = useRouter()
   const supabase = createClient()
 
   useEffect(() => {
     const getUser = async () => {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) router.push('/login')
-      else setEmail(user.email || '')
+      if (!user) { router.push('/login'); return }
+      setEmail(user.email || '')
+
+      // Pull subscription status directly (RLS lets a user read only their own row)
+      const { data: subscription } = await supabase
+        .from('subscriptions')
+        .select('status, plan')
+        .eq('user_id', user.id)
+        .single()
+
+      setIsPro(subscription?.plan === 'pro' && subscription?.status === 'active')
+
+      // Count this month's analyses so free users can see how close they are to the limit
+      const startOfMonth = new Date()
+      startOfMonth.setDate(1)
+      startOfMonth.setHours(0, 0, 0, 0)
+
+      const { count } = await supabase
+        .from('analyses')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .gte('created_at', startOfMonth.toISOString())
+
+      setAnalysesUsed(count ?? 0)
+      setSubLoading(false)
     }
     getUser()
   }, [])
@@ -23,11 +50,36 @@ export default function DashboardPage() {
     router.push('/login')
   }
 
+  const handleUpgrade = async () => {
+    setUpgrading(true)
+    try {
+      const res = await fetch('/api/paystack/initialize', { method: 'POST' })
+      const data = await res.json()
+
+      if (!res.ok) {
+        alert(data.error || 'Something went wrong starting checkout.')
+        setUpgrading(false)
+        return
+      }
+
+      // Send the user to Paystack's hosted checkout page
+      window.location.href = data.authorization_url
+    } catch {
+      alert('Something went wrong starting checkout. Please try again.')
+      setUpgrading(false)
+    }
+  }
+
+  const FREE_LIMIT = 3
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
       <nav className="border-b border-white/10 px-8 py-4 flex justify-between items-center">
         <span className="text-white font-bold text-xl tracking-tight">JobSync <span className="text-purple-400">AI</span></span>
         <div className="flex items-center gap-4">
+          {!subLoading && isPro && (
+            <span className="text-xs font-semibold text-purple-300 bg-purple-500/20 px-3 py-1 rounded-full">PRO</span>
+          )}
           <span className="text-white/50 text-sm">{email}</span>
           <button onClick={handleLogout} className="text-white/50 hover:text-white text-sm transition-colors">
             Sign out
@@ -41,6 +93,27 @@ export default function DashboardPage() {
           <p className="text-white/50 text-lg">Let's get you that job. Upload your CV and we'll do the rest.</p>
         </div>
 
+        {/* Upgrade card — only shown to free-tier users */}
+        {!subLoading && !isPro && (
+          <div className="mb-6 bg-gradient-to-r from-purple-600/20 to-purple-500/10 border border-purple-500/30 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h3 className="text-white font-semibold mb-1">
+                {analysesUsed >= FREE_LIMIT
+                  ? "You've used all your free analyses this month"
+                  : `${FREE_LIMIT - analysesUsed} free ${FREE_LIMIT - analysesUsed === 1 ? 'analysis' : 'analyses'} left this month`}
+              </h3>
+              <p className="text-white/50 text-sm">Upgrade to Pro for unlimited analyses — R99/month, cancel anytime.</p>
+            </div>
+            <button
+              onClick={handleUpgrade}
+              disabled={upgrading}
+              className="bg-purple-500 hover:bg-purple-400 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {upgrading ? 'Redirecting...' : 'Upgrade to Pro'}
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="group relative bg-white/5 border border-white/10 rounded-2xl p-8 hover:bg-white/10 hover:border-purple-500/50 transition-all cursor-pointer"
             onClick={() => router.push('/upload')}>
@@ -50,8 +123,8 @@ export default function DashboardPage() {
               </svg>
             </div>
             <div className="text-xs font-semibold text-purple-400 uppercase tracking-wider mb-2">Step 1</div>
-            <h2 className="text-xl font-bold text-white mb-2">Upload Your CV</h2>
-            <p className="text-white/50 text-sm leading-relaxed">Upload your CV in PDF or DOCX format. Our AI will read and analyze every word.</p>
+            <h2 className="text-xl font-bold text-white mb-2">Add Your CV</h2>
+            <p className="text-white/50 text-sm leading-relaxed">Paste your CV text or upload a PDF — our AI will read and analyze every word.</p>
             <div className="mt-6 flex items-center text-purple-400 text-sm font-medium group-hover:gap-2 transition-all">
               Upload now <span className="ml-1">→</span>
             </div>
