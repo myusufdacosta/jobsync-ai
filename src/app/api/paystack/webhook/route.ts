@@ -7,8 +7,6 @@ const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY!
 export async function POST(request: NextRequest) {
   const rawBody = await request.text()
 
-  // Verify this request actually came from Paystack, not someone spoofing
-  // a "payment succeeded" event. Never skip this check.
   const signature = request.headers.get('x-paystack-signature')
   const expectedSignature = crypto
     .createHmac('sha512', PAYSTACK_SECRET_KEY)
@@ -24,12 +22,11 @@ export async function POST(request: NextRequest) {
 
   try {
     switch (event.event) {
-      // Fired on the first successful payment for a subscription plan
       case 'charge.success': {
         const data = event.data
         const userId = data.metadata?.user_id
 
-        if (!userId) break // not a subscription charge we initiated, ignore
+        if (!userId) break
 
         await supabase
           .from('subscriptions')
@@ -44,15 +41,14 @@ export async function POST(request: NextRequest) {
         break
       }
 
-      // Fired when Paystack creates the recurring subscription record
-      // (usually alongside charge.success for the first payment)
+      // Fired when Paystack creates the recurring subscription record.
+      // Also carries the email_token, which is required later to cancel
+      // the subscription via the API — save it now, there's no other
+      // easy way to retrieve it after the fact.
       case 'subscription.create': {
         const data = event.data
         const userId = data.metadata?.user_id ?? data.customer?.metadata?.user_id
 
-        // subscription.create doesn't always carry your metadata reliably,
-        // so fall back to matching on customer_code if we already stored it
-        // from charge.success above.
         if (userId) {
           await supabase
             .from('subscriptions')
@@ -60,6 +56,7 @@ export async function POST(request: NextRequest) {
               user_id: userId,
               paystack_customer_code: data.customer?.customer_code,
               paystack_subscription_code: data.subscription_code,
+              paystack_email_token: data.email_token,
               status: 'active',
               plan: 'pro',
               current_period_end: data.next_payment_date,
@@ -70,6 +67,7 @@ export async function POST(request: NextRequest) {
             .from('subscriptions')
             .update({
               paystack_subscription_code: data.subscription_code,
+              paystack_email_token: data.email_token,
               status: 'active',
               current_period_end: data.next_payment_date,
               updated_at: new Date().toISOString(),
@@ -80,7 +78,6 @@ export async function POST(request: NextRequest) {
         break
       }
 
-      // Fired when a subscription is cancelled (by user or after failed retries)
       case 'subscription.disable': {
         const data = event.data
 
@@ -96,8 +93,6 @@ export async function POST(request: NextRequest) {
         break
       }
 
-      // A recurring charge failed — don't cancel immediately, Paystack will
-      // retry; just flag it so you could show a "payment issue" banner later.
       case 'invoice.payment_failed': {
         const data = event.data
 
@@ -113,15 +108,13 @@ export async function POST(request: NextRequest) {
       }
 
       default:
-        break // ignore events we don't care about
+        break
     }
 
     return NextResponse.json({ received: true })
 
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown error'
-    // Still return 200 territory errors to Paystack are logged for you to review,
-    // but returning a 500 here would cause Paystack to keep retrying indefinitely.
     console.error('Webhook processing error:', message)
     return NextResponse.json({ received: true, warning: message })
   }

@@ -3,44 +3,48 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
   const [isPro, setIsPro] = useState(false)
   const [analysesUsed, setAnalysesUsed] = useState(0)
   const [upgrading, setUpgrading] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [subLoading, setSubLoading] = useState(true)
   const router = useRouter()
   const supabase = createClient()
+
+  const loadSubscription = async (userId: string) => {
+    const { data: subscription } = await supabase
+      .from('subscriptions')
+      .select('status, plan')
+      .eq('user_id', userId)
+      .single()
+
+    setIsPro(subscription?.plan === 'pro' && subscription?.status === 'active')
+
+    const startOfMonth = new Date()
+    startOfMonth.setDate(1)
+    startOfMonth.setHours(0, 0, 0, 0)
+
+    const { count } = await supabase
+      .from('analyses')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .gte('created_at', startOfMonth.toISOString())
+
+    setAnalysesUsed(count ?? 0)
+    setSubLoading(false)
+  }
 
   useEffect(() => {
     const getUser = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.push('/login'); return }
       setEmail(user.email || '')
-
-      // Pull subscription status directly (RLS lets a user read only their own row)
-      const { data: subscription } = await supabase
-        .from('subscriptions')
-        .select('status, plan')
-        .eq('user_id', user.id)
-        .single()
-
-      setIsPro(subscription?.plan === 'pro' && subscription?.status === 'active')
-
-      // Count this month's analyses so free users can see how close they are to the limit
-      const startOfMonth = new Date()
-      startOfMonth.setDate(1)
-      startOfMonth.setHours(0, 0, 0, 0)
-
-      const { count } = await supabase
-        .from('analyses')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .gte('created_at', startOfMonth.toISOString())
-
-      setAnalysesUsed(count ?? 0)
-      setSubLoading(false)
+      await loadSubscription(user.id)
     }
     getUser()
   }, [])
@@ -62,11 +66,37 @@ export default function DashboardPage() {
         return
       }
 
-      // Send the user to Paystack's hosted checkout page
       window.location.href = data.authorization_url
     } catch {
       alert('Something went wrong starting checkout. Please try again.')
       setUpgrading(false)
+    }
+  }
+
+  const handleCancel = async () => {
+    setCancelling(true)
+    try {
+      const res = await fetch('/api/paystack/cancel', { method: 'POST' })
+      const data = await res.json()
+
+      if (!res.ok) {
+        alert(data.error || 'Something went wrong cancelling your subscription. Please try again or contact support.')
+        setCancelling(false)
+        return
+      }
+
+      // Paystack's webhook updates the DB asynchronously, so the UI here
+      // is optimistic — we tell the person it's cancelled now (which is
+      // true: no future charges will happen), even though the badge may
+      // take a few seconds to flip on refresh.
+      setShowCancelConfirm(false)
+      alert("Your subscription has been cancelled. You'll keep Pro access until the end of your current billing period.")
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) await loadSubscription(user.id)
+    } catch {
+      alert('Something went wrong. Please try again or contact support.')
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -93,7 +123,7 @@ export default function DashboardPage() {
           <p className="text-white/50 text-lg">Let's get you that job. Upload your CV and we'll do the rest.</p>
         </div>
 
-        {/* Upgrade card — only shown to free-tier users */}
+        {/* Upgrade card — free-tier users only */}
         {!subLoading && !isPro && (
           <div className="mb-6 bg-gradient-to-r from-purple-600/20 to-purple-500/10 border border-purple-500/30 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
             <div>
@@ -111,6 +141,46 @@ export default function DashboardPage() {
             >
               {upgrading ? 'Redirecting...' : 'Upgrade to Pro'}
             </button>
+          </div>
+        )}
+
+        {/* Manage subscription card — Pro users only */}
+        {!subLoading && isPro && (
+          <div className="mb-6 bg-white/5 border border-white/10 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h3 className="text-white font-semibold mb-1">You're on JobSync AI Pro</h3>
+              <p className="text-white/50 text-sm">
+                Unlimited analyses, R99/month.{' '}
+                <Link href="/refund-policy" className="text-purple-400 hover:text-purple-300 underline">
+                  View refund &amp; cancellation policy
+                </Link>
+              </p>
+            </div>
+            {!showCancelConfirm ? (
+              <button
+                onClick={() => setShowCancelConfirm(true)}
+                className="bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-colors whitespace-nowrap"
+              >
+                Cancel subscription
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-white/50 text-sm">Are you sure?</span>
+                <button
+                  onClick={handleCancel}
+                  disabled={cancelling}
+                  className="bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 disabled:opacity-50 text-red-300 text-sm font-medium px-4 py-2 rounded-xl transition-colors"
+                >
+                  {cancelling ? 'Cancelling...' : 'Yes, cancel'}
+                </button>
+                <button
+                  onClick={() => setShowCancelConfirm(false)}
+                  className="text-white/50 hover:text-white text-sm px-3 py-2 transition-colors"
+                >
+                  Never mind
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -156,6 +226,12 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="mt-8 text-center">
+          <Link href="/refund-policy" className="text-white/30 hover:text-white/60 text-xs transition-colors">
+            Refund &amp; Cancellation Policy
+          </Link>
         </div>
       </div>
     </div>
