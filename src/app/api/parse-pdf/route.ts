@@ -43,6 +43,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ text, fileName: file.name })
 
   } catch (error: unknown) {
+    // TEMP: log the full error server-side so we can see the real cause in
+    // Vercel's Logs tab, since pdf-parse errors on serverless can be cryptic
+    // (missing native deps, worker setup failures, etc).
+    console.error('[parse-pdf] Full error:', error)
+    if (error instanceof Error) {
+      console.error('[parse-pdf] Stack:', error.stack)
+    }
+
     const message = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.json({ error: 'Failed to parse PDF: ' + message }, { status: 500 })
   } finally {
