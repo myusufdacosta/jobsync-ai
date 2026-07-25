@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { PDFParse } from 'pdf-parse'
+import pdfParse from 'pdf-parse'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -7,8 +7,6 @@ export const maxDuration = 30
 const MAX_FILE_BYTES = 10 * 1024 * 1024 // 10MB
 
 export async function POST(request: NextRequest) {
-  let parser: PDFParse | undefined
-
   try {
     const formData = await request.formData()
     const file = formData.get('file')
@@ -28,9 +26,9 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer()
     const buffer = Buffer.from(arrayBuffer)
 
-    parser = new PDFParse({ data: buffer })
-    const result = await parser.getText()
-
+    // pdf-parse v1 does plain text extraction only — no rendering pipeline,
+    // so it doesn't need canvas/DOMMatrix polyfills that break on serverless.
+    const result = await pdfParse(buffer)
     const text = result.text?.trim()
 
     if (!text) {
@@ -43,19 +41,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ text, fileName: file.name })
 
   } catch (error: unknown) {
-    // TEMP: log the full error server-side so we can see the real cause in
-    // Vercel's Logs tab, since pdf-parse errors on serverless can be cryptic
-    // (missing native deps, worker setup failures, etc).
-    console.error('[parse-pdf] Full error:', error)
-    if (error instanceof Error) {
-      console.error('[parse-pdf] Stack:', error.stack)
-    }
-
+    console.error('[parse-pdf] Error:', error)
     const message = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.json({ error: 'Failed to parse PDF: ' + message }, { status: 500 })
-  } finally {
-    if (parser) {
-      await parser.destroy()
-    }
   }
 }
