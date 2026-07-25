@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import pdfParse from 'pdf-parse'
+// Import the internal lib file directly, not the package's top-level index.js.
+// pdf-parse's index.js has leftover debug/self-test code guarded by a
+// `module.parent` check that misbehaves under Turbopack's bundling,
+// causing it to try reading a nonexistent test PDF at build time.
+// This path skips that entirely — it's the actual parsing logic only.
+import pdfParse from 'pdf-parse/lib/pdf-parse.js'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
