@@ -72,7 +72,7 @@ Return exactly this JSON structure:
 
     const aiResponse = await anthropic.messages.create({
       model: 'claude-sonnet-5',
-      max_tokens: 1500,
+      max_tokens: 3000,
       messages: [{ role: 'user', content: prompt }],
     })
 
