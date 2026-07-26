@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+﻿# JobSync AI
 
-## Getting Started
+An AI-powered CV and ATS analysis tool built for job seekers who want to know exactly how their CV stacks up before they apply — not after they get ghosted.
 
-First, run the development server:
+**Live app:** [jobsync-ai-three.vercel.app](https://jobsync-ai-three.vercel.app)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## What it does
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Upload your CV and a job description, and JobSync AI:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Scores your CV against the job description using an ATS-style compatibility score
+- Flags missing keywords the job description expects but your CV doesn't have
+- Suggests specific, actionable improvements — not generic advice
+- Generates a tailored cover letter based on both documents
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Why I built it
 
-## Learn More
+Most CV tools either give vague "improve your formatting" feedback or charge upfront before showing any real value. JobSync AI gives a genuinely useful free analysis, then offers a paid tier for people who want ongoing access — a pricing model that respects the job seeker's situation instead of exploiting it.
 
-To learn more about Next.js, take a look at the following resources:
+## Tech stack
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **Frontend / Backend:** Next.js, TypeScript
+- **Database & Auth:** Supabase (Postgres, Row Level Security)
+- **AI:** Anthropic Claude API — CV parsing, scoring, and cover letter generation
+- **PDF parsing:** pdf-parse, with a custom fix for Vercel serverless compatibility
+- **Billing:** Paystack subscription integration (built for the South African market — card billing, webhook-driven subscription lifecycle, self-serve cancellation)
+- **Deployment:** Vercel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Key features under the hood
 
-## Deploy on Vercel
+- **Free / Pro tiers** — 3 analyses/month free, unlimited on Pro (R99/month)
+- **Full Paystack billing lifecycle** — checkout, webhook-verified subscription activation, cancellation, and a public refund policy page
+- **Secure webhook handling** — HMAC signature verification, service-role Supabase writes to bypass RLS safely for server-side events
+- **Serverless-safe PDF parsing** — solved a real production bug where `pdf-parse` v2 failed on Vercel due to missing native dependencies, by pinning to v1.1.1 with a direct lib import
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Status
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Live in production with working end-to-end billing (checkout → webhook → database → dashboard). Actively maintained.
+
+## Screenshots
+
+*(add a screenshot or two of the dashboard and analysis result here)*
+
+---
+
+Built by [Yusuf Da Costa](https://github.com/myusufdacosta) — open to freelance and contract work.
