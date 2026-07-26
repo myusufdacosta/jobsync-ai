@@ -44,3 +44,11 @@ Live in production with working end-to-end billing (checkout → webhook → dat
 ---
 
 Built by [Yusuf Da Costa](https://github.com/myusufdacosta) — open to freelance and contract work.
+
+## Screenshots
+
+### Dashboard
+![JobSync AI dashboard](Screenshots/jobsync-dashboard.png)
+
+### CV analysis result
+![CV analysis with ATS score](Screenshots/jobsync-analysis-result.png)
