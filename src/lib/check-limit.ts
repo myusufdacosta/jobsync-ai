@@ -1,41 +1,35 @@
 import { SupabaseClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase-admin'
 
-const FREE_MONTHLY_LIMIT = 3
+export type UsageClaim = {
+  allowed: boolean
+  isPro: boolean
+  used: number
+  limit: number
+  usageId: string | null
+}
 
-export async function checkFreeLimit(
-  supabase: SupabaseClient,
-  userId: string
-): Promise<{ allowed: boolean; isPro: boolean; used: number; limit: number }> {
-  // 1. Is this user on an active Pro subscription? If so, no limit applies.
-  const { data: subscription } = await supabase
-    .from('subscriptions')
-    .select('status, plan')
-    .eq('user_id', userId)
-    .single()
-
-  const isPro = subscription?.plan === 'pro' && subscription?.status === 'active'
-
-  if (isPro) {
-    return { allowed: true, isPro: true, used: 0, limit: Infinity }
-  }
-
-  // 2. Free tier: count analyses created since the start of this calendar month.
-  const startOfMonth = new Date()
-  startOfMonth.setDate(1)
-  startOfMonth.setHours(0, 0, 0, 0)
-
-  const { count } = await supabase
-    .from('analyses')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .gte('created_at', startOfMonth.toISOString())
-
-  const used = count ?? 0
+// Atomically checks the free-tier limit and records one use. The check and
+// the insert happen inside a single Postgres function under a per-user lock
+// (see supabase/migrations/*_billing_and_quota.sql), so parallel requests
+// can't all slip past the limit.
+export async function claimAnalysisSlot(supabase: SupabaseClient): Promise<UsageClaim> {
+  const { data, error } = await supabase.rpc('claim_analysis_slot')
+  if (error) throw new Error('Could not check usage limit: ' + error.message)
 
   return {
-    allowed: used < FREE_MONTHLY_LIMIT,
-    isPro: false,
-    used,
-    limit: FREE_MONTHLY_LIMIT,
+    allowed: data.allowed,
+    isPro: data.is_pro,
+    used: data.used,
+    limit: data.limit,
+    usageId: data.usage_id,
   }
+}
+
+// Gives a use back when the analysis failed, so users aren't charged a
+// free analysis for our errors. Users can't delete usage rows themselves.
+export async function refundAnalysisSlot(usageId: string | null) {
+  if (!usageId) return
+  const { error } = await createAdminClient().from('usage_events').delete().eq('id', usageId)
+  if (error) console.error('[usage] Failed to refund slot', usageId, error.message)
 }

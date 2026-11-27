@@ -13,29 +13,29 @@ export default function DashboardPage() {
   const [cancelling, setCancelling] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [subLoading, setSubLoading] = useState(true)
+  const [freeLimit, setFreeLimit] = useState(3)
+  const [subStatus, setSubStatus] = useState<string | null>(null)
+  const [periodEnd, setPeriodEnd] = useState<string | null>(null)
   const router = useRouter()
   const supabase = createClient()
 
   const loadSubscription = async (userId: string) => {
-    const { data: subscription } = await supabase
-      .from('subscriptions')
-      .select('status, plan')
-      .eq('user_id', userId)
-      .single()
+    // Usage and Pro status come from the same database function the server
+    // enforces, so the dashboard can't disagree with what /api/analyze allows.
+    const [{ data: usage }, { data: subscription }] = await Promise.all([
+      supabase.rpc('get_usage'),
+      supabase
+        .from('subscriptions')
+        .select('status, current_period_end')
+        .eq('user_id', userId)
+        .maybeSingle(),
+    ])
 
-    setIsPro(subscription?.plan === 'pro' && subscription?.status === 'active')
-
-    const startOfMonth = new Date()
-    startOfMonth.setDate(1)
-    startOfMonth.setHours(0, 0, 0, 0)
-
-    const { count } = await supabase
-      .from('analyses')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .gte('created_at', startOfMonth.toISOString())
-
-    setAnalysesUsed(count ?? 0)
+    setIsPro(Boolean(usage?.is_pro))
+    setAnalysesUsed(usage?.used ?? 0)
+    if (usage?.limit) setFreeLimit(usage.limit)
+    setSubStatus(subscription?.status ?? null)
+    setPeriodEnd(subscription?.current_period_end ?? null)
     setSubLoading(false)
   }
 
@@ -100,7 +100,11 @@ export default function DashboardPage() {
     }
   }
 
-  const FREE_LIMIT = 3
+  const FREE_LIMIT = freeLimit
+  const isEnding = subStatus === 'non_renewing' || subStatus === 'cancelled'
+  const periodEndLabel = periodEnd
+    ? new Date(periodEnd).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' })
+    : null
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
@@ -150,13 +154,15 @@ export default function DashboardPage() {
             <div>
               <h3 className="text-white font-semibold mb-1">You're on JobSync AI Pro</h3>
               <p className="text-white/50 text-sm">
-                Unlimited analyses, R99/month.{' '}
+                {isEnding
+                  ? `Cancelled — Pro stays active${periodEndLabel ? ` until ${periodEndLabel}` : ' until the end of your billing period'}. `
+                  : 'Unlimited analyses, R99/month. '}
                 <Link href="/refund-policy" className="text-purple-400 hover:text-purple-300 underline">
                   View refund &amp; cancellation policy
                 </Link>
               </p>
             </div>
-            {!showCancelConfirm ? (
+            {isEnding ? null : !showCancelConfirm ? (
               <button
                 onClick={() => setShowCancelConfirm(true)}
                 className="bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-colors whitespace-nowrap"
