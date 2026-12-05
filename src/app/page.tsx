@@ -54,7 +54,7 @@ export default function LandingPage() {
           <h2 className="text-2xl font-bold text-white mb-8">How it works</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {[
-              { step: '01', title: 'Upload your CV', desc: 'Upload your existing CV in PDF or DOCX format' },
+              { step: '01', title: 'Upload your CV', desc: 'Upload your CV as a PDF, or paste the text' },
               { step: '02', title: 'Paste job description', desc: 'Copy any job posting and paste it in' },
               { step: '03', title: 'Get your analysis', desc: 'Receive your score, improvements and cover letter instantly' },
             ].map((item) => (

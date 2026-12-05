@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AI Job Assistant",
-  description: "Optimize your CV and cover letters with AI",
+  title: "JobSync AI",
+  description: "Get your ATS score, missing keywords, CV improvements and a tailored cover letter for any job.",
 };
 
 export default function RootLayout({

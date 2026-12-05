@@ -1,65 +1,86 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
+import AppShell, { BackLink, CenteredMessage } from '@/components/AppShell'
+import { MAX_JOB_CHARS } from '@/lib/limits'
 
-export default function AnalysisPage() {
+type CvOption = { id: string; file_url: string | null; created_at: string }
+
+function cvLabel(cv: CvOption) {
+  const name = cv.file_url && cv.file_url !== 'text-only' ? cv.file_url : 'Pasted text'
+  const date = new Date(cv.created_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })
+  return `${name} — ${date}`
+}
+
+function AnalysisContent() {
   const [jobDescription, setJobDescription] = useState('')
+  const [cvs, setCvs] = useState<CvOption[]>([])
   const [cvId, setCvId] = useState('')
+  const [cvsLoaded, setCvsLoaded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [limitReached, setLimitReached] = useState(false)
   const router = useRouter()
-  const supabase = createClient()
+  const searchParams = useSearchParams()
+  const requestedCv = searchParams.get('cv')
+  const [supabase] = useState(createClient)
 
   useEffect(() => {
-    const getLatestCV = async () => {
+    const loadCvs = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.push('/login'); return }
 
       const { data } = await supabase
         .from('cvs')
-        .select('id')
+        .select('id, file_url, created_at')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
-        .limit(1)
-        .single()
+        .limit(20)
 
-      if (data) setCvId(data.id)
+      const list = data ?? []
+      setCvs(list)
+      // Use the CV from the URL if it's one of the user's, otherwise the latest.
+      setCvId(list.find((cv) => cv.id === requestedCv)?.id ?? list[0]?.id ?? '')
+      setCvsLoaded(true)
     }
-    getLatestCV()
-  }, [])
+    loadCvs()
+  }, [supabase, router, requestedCv])
+
+  const tooLong = jobDescription.length > MAX_JOB_CHARS
 
   const handleAnalyze = async () => {
-    if (!jobDescription || !cvId) return
+    if (!jobDescription.trim() || !cvId || tooLong) return
     setLoading(true)
     setError('')
+    setLimitReached(false)
 
-    const res = await fetch('/api/analyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cvId, jobDescription }),
-    })
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cvId, jobDescription }),
+      })
+      const data = await res.json()
 
-    const data = await res.json()
-    if (data.error) {
-      setError(data.error)
-      setLoading(false)
-    } else {
+      if (!res.ok) {
+        setError(data.error || 'Something went wrong. Please try again.')
+        setLimitReached(Boolean(data.limitReached))
+        setLoading(false)
+        return
+      }
       router.push(`/results?id=${data.analysisId}`)
+    } catch {
+      setError('Could not reach the server. Please check your connection and try again.')
+      setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-      <nav className="border-b border-white/10 px-8 py-4 flex justify-between items-center">
-        <span className="text-white font-bold text-xl tracking-tight">JobSync <span className="text-purple-400">AI</span></span>
-        <button onClick={() => router.push('/dashboard')} className="text-white/50 hover:text-white text-sm transition-colors">
-          ← Back
-        </button>
-      </nav>
-
-      <div className="max-w-2xl mx-auto px-8 py-16">
+    <AppShell right={<BackLink />}>
+      <div className="max-w-2xl mx-auto px-4 sm:px-8 py-16">
         <div className="mb-10">
           <div className="text-xs font-semibold text-purple-400 uppercase tracking-wider mb-3">Step 2 of 2</div>
           <h1 className="text-3xl font-bold text-white mb-2">Paste Job Description</h1>
@@ -68,13 +89,41 @@ export default function AnalysisPage() {
 
         {error && (
           <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 mb-6">
-            <p className="text-red-400 text-sm">{error}</p>
+            <p className="text-red-400 text-sm">
+              {error}{' '}
+              {limitReached && (
+                <Link href="/dashboard" className="underline">Upgrade on your dashboard →</Link>
+              )}
+            </p>
           </div>
         )}
 
-        {!cvId && (
+        {cvsLoaded && cvs.length === 0 && (
           <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-4 mb-6">
-            <p className="text-yellow-400 text-sm">No CV found. <span className="underline cursor-pointer" onClick={() => router.push('/upload')}>Upload one first →</span></p>
+            <p className="text-yellow-400 text-sm">
+              No CV found. <Link href="/upload" className="underline">Upload one first →</Link>
+            </p>
+          </div>
+        )}
+
+        {cvs.length > 0 && (
+          <div className="mb-6">
+            <label htmlFor="cv-select" className="block text-white/70 text-sm font-medium mb-2">CV to analyse</label>
+            <div className="flex gap-3">
+              <select
+                id="cv-select"
+                value={cvId}
+                onChange={(e) => setCvId(e.target.value)}
+                className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-purple-500"
+              >
+                {cvs.map((cv) => (
+                  <option key={cv.id} value={cv.id} className="bg-slate-900">{cvLabel(cv)}</option>
+                ))}
+              </select>
+              <Link href="/upload" className="shrink-0 bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white text-sm px-4 py-3 rounded-xl transition-colors">
+                New CV
+              </Link>
+            </div>
           </div>
         )}
 
@@ -92,7 +141,9 @@ We are looking for a Senior Software Engineer with 5+ years experience in React 
         </div>
 
         <div className="flex items-center justify-between mt-4 mb-6">
-          <span className="text-white/30 text-sm">{jobDescription.length} characters</span>
+          <span className={`text-sm ${tooLong ? 'text-red-400' : 'text-white/30'}`}>
+            {jobDescription.length.toLocaleString()} / {MAX_JOB_CHARS.toLocaleString()} characters
+          </span>
           {jobDescription.length > 0 && (
             <button onClick={() => setJobDescription('')} className="text-white/30 hover:text-white/60 text-sm transition-colors">
               Clear
@@ -102,7 +153,7 @@ We are looking for a Senior Software Engineer with 5+ years experience in React 
 
         <button
           onClick={handleAnalyze}
-          disabled={!jobDescription || !cvId || loading}
+          disabled={!jobDescription.trim() || !cvId || tooLong || loading}
           className="w-full bg-purple-600 hover:bg-purple-500 text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50"
         >
           {loading ? (
@@ -111,11 +162,19 @@ We are looking for a Senior Software Engineer with 5+ years experience in React 
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
               </svg>
-              Analyzing... this may take 30 seconds
+              Analyzing... this can take up to a minute
             </span>
           ) : 'Analyze My CV →'}
         </button>
       </div>
-    </div>
+    </AppShell>
+  )
+}
+
+export default function AnalysisPage() {
+  return (
+    <Suspense fallback={<CenteredMessage>Loading...</CenteredMessage>}>
+      <AnalysisContent />
+    </Suspense>
   )
 }

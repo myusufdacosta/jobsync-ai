@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import AppShell from '@/components/AppShell'
 
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
@@ -16,10 +17,16 @@ export default function DashboardPage() {
   const [freeLimit, setFreeLimit] = useState(3)
   const [subStatus, setSubStatus] = useState<string | null>(null)
   const [periodEnd, setPeriodEnd] = useState<string | null>(null)
+  // Back from Paystack checkout: the webhook may take a few seconds. Only read
+  // in the browser; the banner renders after loading, so there's no hydration mismatch.
+  const [justUpgraded] = useState(
+    () => typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('upgrade') === 'success'
+  )
   const router = useRouter()
-  const supabase = createClient()
+  const [supabase] = useState(createClient)
 
-  const loadSubscription = async (userId: string) => {
+  const loadSubscription = useCallback(async (userId: string) => {
     // Usage and Pro status come from the same database function the server
     // enforces, so the dashboard can't disagree with what /api/analyze allows.
     const [{ data: usage }, { data: subscription }] = await Promise.all([
@@ -37,7 +44,7 @@ export default function DashboardPage() {
     setSubStatus(subscription?.status ?? null)
     setPeriodEnd(subscription?.current_period_end ?? null)
     setSubLoading(false)
-  }
+  }, [supabase])
 
   useEffect(() => {
     const getUser = async () => {
@@ -47,7 +54,7 @@ export default function DashboardPage() {
       await loadSubscription(user.id)
     }
     getUser()
-  }, [])
+  }, [supabase, router, loadSubscription])
 
   const handleLogout = async () => {
     await supabase.auth.signOut()
@@ -107,25 +114,33 @@ export default function DashboardPage() {
     : null
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-      <nav className="border-b border-white/10 px-8 py-4 flex justify-between items-center">
-        <span className="text-white font-bold text-xl tracking-tight">JobSync <span className="text-purple-400">AI</span></span>
-        <div className="flex items-center gap-4">
+    <AppShell
+      right={
+        <div className="flex items-center gap-4 min-w-0">
           {!subLoading && isPro && (
             <span className="text-xs font-semibold text-purple-300 bg-purple-500/20 px-3 py-1 rounded-full">PRO</span>
           )}
-          <span className="text-white/50 text-sm">{email}</span>
-          <button onClick={handleLogout} className="text-white/50 hover:text-white text-sm transition-colors">
+          <span className="text-white/50 text-sm truncate hidden sm:inline">{email}</span>
+          <button onClick={handleLogout} className="text-white/50 hover:text-white text-sm transition-colors whitespace-nowrap">
             Sign out
           </button>
         </div>
-      </nav>
-
-      <div className="max-w-4xl mx-auto px-8 py-16">
+      }
+    >
+      <div className="max-w-4xl mx-auto px-4 sm:px-8 py-16">
         <div className="mb-12">
           <h1 className="text-4xl font-bold text-white mb-3">Welcome back 👋</h1>
-          <p className="text-white/50 text-lg">Let's get you that job. Upload your CV and we'll do the rest.</p>
+          <p className="text-white/50 text-lg">Let&apos;s get you that job. Upload your CV and we&apos;ll do the rest.</p>
         </div>
+
+        {justUpgraded && !subLoading && !isPro && (
+          <div className="mb-6 bg-green-500/10 border border-green-500/20 rounded-2xl p-4 flex items-center justify-between gap-4">
+            <p className="text-green-300 text-sm">Payment received — Pro usually activates within a few seconds.</p>
+            <button onClick={() => window.location.reload()} className="text-green-300 hover:text-green-200 text-sm underline whitespace-nowrap">
+              Refresh
+            </button>
+          </div>
+        )}
 
         {/* Upgrade card — free-tier users only */}
         {!subLoading && !isPro && (
@@ -152,7 +167,7 @@ export default function DashboardPage() {
         {!subLoading && isPro && (
           <div className="mb-6 bg-white/5 border border-white/10 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
             <div>
-              <h3 className="text-white font-semibold mb-1">You're on JobSync AI Pro</h3>
+              <h3 className="text-white font-semibold mb-1">You&apos;re on JobSync AI Pro</h3>
               <p className="text-white/50 text-sm">
                 {isEnding
                   ? `Cancelled — Pro stays active${periodEndLabel ? ` until ${periodEndLabel}` : ' until the end of your billing period'}. `
@@ -240,6 +255,6 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
-    </div>
+    </AppShell>
   )
 }

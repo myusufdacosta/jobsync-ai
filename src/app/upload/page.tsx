@@ -3,6 +3,8 @@
 import { useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import AppShell, { BackLink } from '@/components/AppShell'
+import { MAX_CV_CHARS } from '@/lib/limits'
 
 export default function UploadPage() {
   const [cvText, setCvText] = useState('')
@@ -13,7 +15,9 @@ export default function UploadPage() {
   const [pdfFileName, setPdfFileName] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
-  const supabase = createClient()
+  const [supabase] = useState(createClient)
+
+  const tooLong = cvText.length > MAX_CV_CHARS
 
   const handlePdfSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -53,39 +57,34 @@ export default function UploadPage() {
   }
 
   const handleUpload = async () => {
-    if (!cvText.trim()) return
+    if (!cvText.trim() || tooLong) return
     setUploading(true)
     setError('')
 
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { router.push('/login'); return }
 
-    const { error: dbError } = await supabase
+    const { data, error: dbError } = await supabase
       .from('cvs')
       .insert({
         user_id: user.id,
         file_url: pdfFileName || 'text-only',
-        extracted_text: cvText.slice(0, 5000)
+        extracted_text: cvText,
       })
+      .select('id')
+      .single()
 
     if (dbError) {
-      setError(dbError.message)
+      setError('Could not save your CV. Please try again.')
+      setUploading(false)
     } else {
-      router.push('/analysis')
+      router.push(`/analysis?cv=${data.id}`)
     }
-    setUploading(false)
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-      <nav className="border-b border-white/10 px-8 py-4 flex justify-between items-center">
-        <span className="text-white font-bold text-xl tracking-tight">JobSync <span className="text-purple-400">AI</span></span>
-        <button onClick={() => router.push('/dashboard')} className="text-white/50 hover:text-white text-sm transition-colors">
-          ← Back
-        </button>
-      </nav>
-
-      <div className="max-w-2xl mx-auto px-8 py-16">
+    <AppShell right={<BackLink />}>
+      <div className="max-w-2xl mx-auto px-4 sm:px-8 py-16">
         <div className="mb-10">
           <div className="text-xs font-semibold text-purple-400 uppercase tracking-wider mb-3">Step 1 of 2</div>
           <h1 className="text-3xl font-bold text-white mb-2">Add Your CV</h1>
@@ -140,7 +139,9 @@ JavaScript, Python, React, Node.js"
               />
             </div>
             <div className="flex items-center justify-between mb-6">
-              <span className="text-white/30 text-sm">{cvText.length} characters</span>
+              <span className={`text-sm ${tooLong ? 'text-red-400' : 'text-white/30'}`}>
+                {cvText.length.toLocaleString()} / {MAX_CV_CHARS.toLocaleString()} characters
+              </span>
               {cvText.length > 0 && (
                 <button onClick={() => setCvText('')} className="text-white/30 hover:text-white/60 text-sm transition-colors">
                   Clear
@@ -149,7 +150,7 @@ JavaScript, Python, React, Node.js"
             </div>
             <button
               onClick={handleUpload}
-              disabled={!cvText.trim() || uploading}
+              disabled={!cvText.trim() || tooLong || uploading}
               className="w-full bg-purple-600 hover:bg-purple-500 text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50"
             >
               {uploading ? 'Saving...' : 'Continue to Analysis →'}
@@ -163,7 +164,6 @@ JavaScript, Python, React, Node.js"
               accept="application/pdf"
               onChange={handlePdfSelect}
               className="hidden"
-              id="pdf-upload-input"
             />
             <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <svg className="w-8 h-8 text-white/40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -178,9 +178,9 @@ JavaScript, Python, React, Node.js"
             ) : (
               <>
                 <p className="text-white/40 font-medium mb-2">Upload a PDF CV</p>
-                <p className="text-white/20 text-sm mb-6">We'll extract the text automatically — you can review and edit it before saving</p>
+                <p className="text-white/20 text-sm mb-6">We&apos;ll extract the text automatically — you can review and edit it before saving</p>
                 <button
-                  onClick={() => document.getElementById('pdf-upload-input')?.click()}
+                  onClick={() => fileInputRef.current?.click()}
                   className="bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium px-6 py-2.5 rounded-xl transition-colors"
                 >
                   Choose PDF File
@@ -190,6 +190,6 @@ JavaScript, Python, React, Node.js"
           </div>
         )}
       </div>
-    </div>
+    </AppShell>
   )
 }

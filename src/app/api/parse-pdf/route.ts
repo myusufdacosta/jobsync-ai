@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server'
 // causing it to try reading a nonexistent test PDF at build time.
 // This path skips that entirely — it's the actual parsing logic only.
 import pdfParse from 'pdf-parse/lib/pdf-parse.js'
+import { createClient } from '@/lib/server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -13,6 +14,13 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024 // 10MB
 
 export async function POST(request: NextRequest) {
   try {
+    // Signed-in users only, so the endpoint can't be used as a free PDF parser.
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    }
+
     const formData = await request.formData()
     const file = formData.get('file')
 
@@ -47,7 +55,9 @@ export async function POST(request: NextRequest) {
 
   } catch (error: unknown) {
     console.error('[parse-pdf] Error:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    return NextResponse.json({ error: 'Failed to parse PDF: ' + message }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Could not read this PDF. Try another file, or paste your CV text instead.' },
+      { status: 500 }
+    )
   }
 }

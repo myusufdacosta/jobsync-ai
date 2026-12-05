@@ -10,19 +10,44 @@ export default function SignupPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [checkEmail, setCheckEmail] = useState(false)
   const router = useRouter()
   const supabase = createClient()
 
   const handleSignup = async () => {
     setLoading(true)
     setError('')
-    const { error } = await supabase.auth.signUp({ email, password })
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+    })
     if (error) {
       setError(error.message)
+      setLoading(false)
+    } else if (!data.session) {
+      // Email confirmation is on: there's no session until the link is clicked.
+      setCheckEmail(true)
       setLoading(false)
     } else {
       router.push('/dashboard')
     }
+  }
+
+  if (checkEmail) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center px-4">
+        <div className="w-full max-w-md text-center bg-white/5 border border-white/10 rounded-2xl p-8">
+          <h1 className="text-2xl font-bold text-white mb-3">Check your email</h1>
+          <p className="text-white/50">
+            We sent a confirmation link to <span className="text-white">{email}</span>. Click it to finish creating your account.
+          </p>
+          <Link href="/login" className="inline-block mt-6 text-purple-400 hover:text-purple-300 text-sm">
+            Back to sign in
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
