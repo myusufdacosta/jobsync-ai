@@ -1,35 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createFakeSupabase, type Call } from '@/test/fake-supabase'
+import { streamScript } from '@/test/fake-anthropic'
+import { readNdjson } from '@/lib/ndjson'
 
 // User-session client (route) and service-role client (refunds).
 let userDb = createFakeSupabase()
 let adminDb = createFakeSupabase()
 vi.mock('@/lib/server', () => ({ createClient: async () => userDb.client }))
 vi.mock('@/lib/supabase-admin', () => ({ createAdminClient: () => adminDb.client }))
-
-// Anthropic SDK: replace the client, keep the error classes shape the route uses.
-const parse = vi.fn()
-vi.mock('@anthropic-ai/sdk', () => {
-  class APIError extends Error { status = 500 }
-  class RateLimitError extends APIError { status = 429 }
-  class Anthropic {
-    static APIError = APIError
-    static RateLimitError = RateLimitError
-    messages = { parse }
-  }
-  return { default: Anthropic }
-})
+vi.mock('@anthropic-ai/sdk', () => import('@/test/fake-anthropic'))
 
 const { POST } = await import('./route')
-const Anthropic = (await import('@anthropic-ai/sdk')).default as unknown as {
-  RateLimitError: new (m: string) => Error
-}
+const Anthropic = (await import('@anthropic-ai/sdk')).default as unknown as { RateLimitError: new (m: string) => Error }
 
 const goodOutput = {
+  job_title: 'Frontend Developer',
+  company: 'Acme',
   ats_score: 72.4,
-  missing_keywords: ['Kubernetes'],
-  experience_improvements: 'Quantify impact.',
+  verdict: 'Good match.',
+  score_breakdown: [{ label: 'Skills', score: 104, note: 'Strong.' }],
+  strengths: ['React'],
+  missing_keywords: [{ keyword: 'Kubernetes', where_to_add: 'Skills section.' }],
+  bullet_rewrites: [{ original: 'Did stuff', improved: 'Shipped things', why: 'Clearer.' }],
+  other_improvements: ['Add metrics.'],
   cover_letter: 'Dear hiring manager...',
 }
 
@@ -43,7 +37,7 @@ function request(body: unknown) {
 
 function setup({
   allowed = true,
-  cvText = 'Senior developer with React experience',
+  cvText = 'Senior developer with React experience' as string | null,
   insertError = null as { message: string } | null,
 } = {}) {
   userDb = createFakeSupabase((call: Call) => {
@@ -55,6 +49,15 @@ function setup({
     data: { allowed, is_pro: false, used: allowed ? 1 : 3, limit: 3, usage_id: allowed ? 'usage-1' : null },
   }))
   adminDb = createFakeSupabase()
+  streamScript.snapshots = []
+  streamScript.final = undefined
+  streamScript.error = undefined
+}
+
+async function events(res: Response) {
+  const out: { type: string; [k: string]: unknown }[] = []
+  await readNdjson(res.body!, (e) => out.push(e as { type: string }))
+  return out
 }
 
 const refunds = () => adminDb.calls.filter((c) => c.table === 'usage_events' && c.op === 'delete')
@@ -62,7 +65,6 @@ const validBody = { cvId: 'cv-1', jobDescription: 'We need a React developer.' }
 
 describe('POST /api/analyze', () => {
   beforeEach(() => {
-    parse.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -79,8 +81,8 @@ describe('POST /api/analyze', () => {
     expect(userDb.rpcCalls).toHaveLength(0)
   })
 
-  it('does not claim a slot when the CV is not the user\'s', async () => {
-    setup({ cvText: null as unknown as string })
+  it("does not claim a slot when the CV is not the user's", async () => {
+    setup({ cvText: null })
     expect((await POST(request(validBody))).status).toBe(404)
     expect(userDb.rpcCalls).toHaveLength(0)
   })
@@ -90,48 +92,64 @@ describe('POST /api/analyze', () => {
     const res = await POST(request(validBody))
     expect(res.status).toBe(402)
     expect(await res.json()).toMatchObject({ limitReached: true })
-    expect(parse).not.toHaveBeenCalled()
   })
 
-  it('saves the analysis with a clamped, rounded score and keeps the slot', async () => {
+  it('streams partial results, then saves and sends done', async () => {
     setup()
-    parse.mockResolvedValue({ stop_reason: 'end_turn', parsed_output: goodOutput })
+    streamScript.snapshots = ['{"job_title":"Frontend Dev', '{"job_title":"Frontend Developer","company":"Acme","ats_score":72']
+    streamScript.final = { stop_reason: 'end_turn', parsed_output: goodOutput }
+
     const res = await POST(request(validBody))
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ analysisId: 'analysis-1', ats_score: 72 })
+    const out = await events(res)
+
+    const partials = out.filter((e) => e.type === 'partial')
+    expect(partials[0]).toMatchObject({ data: { job_title: 'Frontend Dev' } })
+    expect(partials.at(-1)).toMatchObject({ data: { ats_score: 72, score_breakdown: [{ score: 100 }] } })
+    expect(out.at(-1)).toEqual({ type: 'done', analysisId: 'analysis-1' })
+
     const insert = userDb.calls.find((c) => c.table === 'analyses' && c.op === 'insert')
-    expect(insert?.values).toMatchObject({ user_id: 'user-1', cv_id: 'cv-1', ats_score: 72, optimized_cv: 'Quantify impact.' })
+    expect(insert?.values).toMatchObject({
+      user_id: 'user-1',
+      cv_id: 'cv-1',
+      job_title: 'Frontend Developer',
+      ats_score: 72,
+      missing_keywords: ['Kubernetes'],
+      result: { verdict: 'Good match.', bullet_rewrites: [{ improved: 'Shipped things' }] },
+    })
     expect(refunds()).toHaveLength(0)
   })
 
-  it('refunds the slot when the model refuses', async () => {
+  it('refunds the slot and sends an error when the model refuses', async () => {
     setup()
-    parse.mockResolvedValue({ stop_reason: 'refusal', parsed_output: null, stop_details: { category: null } })
-    expect((await POST(request(validBody))).status).toBe(422)
+    streamScript.final = { stop_reason: 'refusal', parsed_output: null, stop_details: {} }
+    const out = await events(await POST(request(validBody)))
+    expect(out.at(-1)).toMatchObject({ type: 'error' })
     expect(refunds()).toEqual([expect.objectContaining({ filters: { id: 'usage-1' } })])
   })
 
   it('refunds the slot when the output is cut off', async () => {
     setup()
-    parse.mockResolvedValue({ stop_reason: 'max_tokens', parsed_output: null })
-    expect((await POST(request(validBody))).status).toBe(502)
+    streamScript.final = { stop_reason: 'max_tokens', parsed_output: null }
+    const out = await events(await POST(request(validBody)))
+    expect(out.at(-1)).toMatchObject({ type: 'error' })
     expect(refunds()).toHaveLength(1)
   })
 
   it('refunds the slot and says busy on a rate limit', async () => {
     setup()
-    parse.mockRejectedValue(new Anthropic.RateLimitError('slow down'))
-    const res = await POST(request(validBody))
-    expect(res.status).toBe(503)
+    streamScript.error = new Anthropic.RateLimitError('slow down')
+    const out = await events(await POST(request(validBody)))
+    expect(out.at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('busy') })
     expect(refunds()).toHaveLength(1)
   })
 
   it('refunds the slot when saving fails, without leaking the DB error', async () => {
-    setup({ insertError: { message: 'relation "analyses" violates secret constraint' } })
-    parse.mockResolvedValue({ stop_reason: 'end_turn', parsed_output: goodOutput })
-    const res = await POST(request(validBody))
-    expect(res.status).toBe(500)
-    expect(JSON.stringify(await res.json())).not.toContain('secret constraint')
+    setup({ insertError: { message: 'secret constraint detail' } })
+    streamScript.final = { stop_reason: 'end_turn', parsed_output: goodOutput }
+    const out = await events(await POST(request(validBody)))
+    expect(out.at(-1)).toMatchObject({ type: 'error' })
+    expect(JSON.stringify(out)).not.toContain('secret constraint')
     expect(refunds()).toHaveLength(1)
   })
 })

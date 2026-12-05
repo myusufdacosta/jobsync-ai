@@ -5,9 +5,11 @@ import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import AppShell from '@/components/AppShell'
+import AnalysisHistory from '@/components/AnalysisHistory'
 
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
+  const [userId, setUserId] = useState<string | null>(null)
   const [isPro, setIsPro] = useState(false)
   const [analysesUsed, setAnalysesUsed] = useState(0)
   const [upgrading, setUpgrading] = useState(false)
@@ -51,6 +53,7 @@ export default function DashboardPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.push('/login'); return }
       setEmail(user.email || '')
+      setUserId(user.id)
       await loadSubscription(user.id)
     }
     getUser()
@@ -237,17 +240,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="mt-6 bg-white/5 border border-white/10 rounded-2xl p-8">
-          <h3 className="text-white font-semibold mb-4">What you get with every analysis</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {['ATS Score', 'Missing Keywords', 'CV Improvements', 'Cover Letter'].map((item) => (
-              <div key={item} className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-purple-400"></div>
-                <span className="text-white/60 text-sm">{item}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        {userId && <AnalysisHistory userId={userId} />}
 
         <div className="mt-8 text-center">
           <Link href="/refund-policy" className="text-white/30 hover:text-white/60 text-xs transition-colors">

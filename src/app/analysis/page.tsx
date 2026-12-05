@@ -6,6 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import AppShell, { BackLink, CenteredMessage } from '@/components/AppShell'
 import { MAX_JOB_CHARS } from '@/lib/limits'
+import AnalysisReport from '@/components/AnalysisReport'
+import { readNdjson } from '@/lib/ndjson'
+import type { PartialAnalysis } from '@/lib/analysis'
 
 type CvOption = { id: string; file_url: string | null; created_at: string }
 
@@ -23,6 +26,7 @@ function AnalysisContent() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [limitReached, setLimitReached] = useState(false)
+  const [partial, setPartial] = useState<PartialAnalysis | null>(null)
   const router = useRouter()
   const searchParams = useSearchParams()
   const requestedCv = searchParams.get('cv')
@@ -56,6 +60,13 @@ function AnalysisContent() {
     setLoading(true)
     setError('')
     setLimitReached(false)
+    setPartial(null)
+
+    const stop = (message: string) => {
+      setError(message)
+      setPartial(null)
+      setLoading(false)
+    }
 
     try {
       const res = await fetch('/api/analyze', {
@@ -63,19 +74,36 @@ function AnalysisContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cvId, jobDescription }),
       })
-      const data = await res.json()
 
-      if (!res.ok) {
-        setError(data.error || 'Something went wrong. Please try again.')
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}))
         setLimitReached(Boolean(data.limitReached))
-        setLoading(false)
-        return
+        return stop(data.error || 'Something went wrong. Please try again.')
       }
-      router.push(`/results?id=${data.analysisId}`)
+
+      let finished = false
+      await readNdjson(res.body, (raw) => {
+        const event = raw as { type: string; data?: PartialAnalysis; analysisId?: string; error?: string }
+        if (event.type === 'partial' && event.data) setPartial(event.data)
+        if (event.type === 'error') { finished = true; stop(event.error || 'Something went wrong. Please try again.') }
+        if (event.type === 'done' && event.analysisId) { finished = true; router.replace(`/results?id=${event.analysisId}`) }
+      })
+      if (!finished) stop('The connection dropped before the analysis finished. Check your dashboard — it may still have been saved.')
     } catch {
-      setError('Could not reach the server. Please check your connection and try again.')
-      setLoading(false)
+      stop('Could not reach the server. Please check your connection and try again.')
     }
+  }
+
+  if (partial) {
+    return (
+      <AppShell right={<span className="text-white/50 text-sm animate-pulse">Analysing…</span>}>
+        <div className="max-w-3xl mx-auto px-4 sm:px-8 py-12">
+          <h1 className="text-3xl font-bold text-white mb-2">Analysing your CV</h1>
+          <p className="text-white/50 mb-8">Your results appear as they&apos;re written — this takes about a minute.</p>
+          <AnalysisReport analysis={partial} streaming />
+        </div>
+      </AppShell>
+    )
   }
 
   return (
@@ -162,7 +190,7 @@ We are looking for a Senior Software Engineer with 5+ years experience in React 
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
               </svg>
-              Analyzing... this can take up to a minute
+              Starting your analysis…
             </span>
           ) : 'Analyze My CV →'}
         </button>

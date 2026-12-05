@@ -6,12 +6,16 @@ An AI-powered CV and ATS analysis tool built for job seekers who want to know ex
 
 ## What it does
 
-Upload your CV and a job description, and JobSync AI:
+Upload your CV and paste a job description, and JobSync AI:
 
-- Scores your CV against the job description using an ATS-style compatibility score
-- Flags missing keywords the job description expects but your CV doesn't have
-- Suggests specific, actionable improvements — not generic advice
-- Generates a tailored cover letter based on both documents
+- **Scores your CV** with an ATS-style match score, broken down into skills, experience, keywords and seniority
+- **Shows what you already do well**, and the keywords you're missing — with where each one could honestly go in your CV
+- **Rewrites your own CV lines** for the job, side by side with the original, ready to copy
+- **Writes a tailored cover letter** you can edit, rewrite in a different tone or length, and download as Word or PDF
+- **Preps you for the interview** (Pro): likely questions with answers built from your own experience
+- **Tracks your applications**: every analysis is saved, with a status from "applied" to "offer"
+
+Results stream onto the screen as they're written, so there's no minute-long spinner.
 
 ## Why I built it
 
@@ -19,31 +23,31 @@ Most CV tools either give vague "improve your formatting" feedback or charge upf
 
 ## Tech stack
 
-- **Frontend / Backend:** Next.js, TypeScript
-- **Database & Auth:** Supabase (Postgres, Row Level Security)
-- **AI:** Anthropic Claude API — CV parsing, scoring, and cover letter generation
-- **PDF parsing:** pdf-parse, with a custom fix for Vercel serverless compatibility
-- **Billing:** Paystack subscription integration (built for the South African market — card billing, webhook-driven subscription lifecycle, self-serve cancellation)
+- **Frontend / Backend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS
+- **Database & Auth:** Supabase (Postgres, Row Level Security, column-level grants)
+- **AI:** Anthropic Claude API with structured outputs and streaming
+- **PDF parsing:** [unpdf](https://github.com/unjs/unpdf) (serverless build of PDF.js)
+- **Billing:** Paystack subscriptions (built for the South African market)
+- **Testing:** Vitest
 - **Deployment:** Vercel
 
 ## Key features under the hood
 
-- **Free / Pro tiers** — 3 analyses/month free, unlimited on Pro (R99/month)
-- **Full Paystack billing lifecycle** — checkout, webhook-verified subscription activation, cancellation, and a public refund policy page
-- **Secure webhook handling** — HMAC signature verification, service-role Supabase writes to bypass RLS safely for server-side events
-- **Serverless-safe PDF parsing** — solved a real production bug where `pdf-parse` v2 failed on Vercel due to missing native dependencies, by pinning to v1.1.1 with a direct lib import
+- **Free / Pro tiers** — 3 analyses/month free, unlimited on Pro (R99/month). Usage is claimed atomically in Postgres under a per-user lock, so parallel requests can't bypass the limit, and failed analyses are refunded.
+- **Streaming structured output** — the model writes JSON that matches a schema; the API streams partial results as NDJSON and the page renders each section as it arrives.
+- **Full Paystack billing lifecycle** — checkout, HMAC-verified webhooks, renewals, failed-payment handling, self-serve cancellation that keeps Pro until the paid period ends.
+- **Locked-down data** — RLS on every table; users can read their billing state but never write it, and can update only the status and cover letter of their own analyses.
+- **Tests** — webhook handling, quota and refund logic, and PDF extraction.
 
-## Status
+## Running locally
 
-Live in production with working end-to-end billing (checkout → webhook → database → dashboard). Actively maintained.
+```bash
+npm install
+npm run dev     # http://localhost:3000
+npm test        # unit tests
+```
 
-## Screenshots
-
-*(add a screenshot or two of the dashboard and analysis result here)*
-
----
-
-Built by [Yusuf Da Costa](https://github.com/myusufdacosta) — open to freelance and contract work.
+Needs a `.env.local` with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_PLAN_CODE` and `NEXT_PUBLIC_SITE_URL`. Database changes live in `supabase/migrations/`.
 
 ## Screenshots
 
@@ -52,3 +56,7 @@ Built by [Yusuf Da Costa](https://github.com/myusufdacosta) — open to freelanc
 
 ### CV analysis result
 ![CV analysis with ATS score](Screenshots/jobsync-analysis-result.png)
+
+---
+
+Built by [Yusuf Da Costa](https://github.com/myusufdacosta) — open to freelance and contract work.
