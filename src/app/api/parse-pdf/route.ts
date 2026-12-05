@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-// Import the internal lib file directly, not the package's top-level index.js.
-// pdf-parse's index.js has leftover debug/self-test code guarded by a
-// `module.parent` check that misbehaves under Turbopack's bundling,
-// causing it to try reading a nonexistent test PDF at build time.
-// This path skips that entirely — it's the actual parsing logic only.
-import pdfParse from 'pdf-parse/lib/pdf-parse.js'
 import { createClient } from '@/lib/server'
+import { extractPdfText, MAX_PDF_PAGES, TooManyPagesError } from '@/lib/pdf'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -36,13 +31,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'File is too large (max 10MB)' }, { status: 400 })
     }
 
-    const arrayBuffer = await file.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-
-    // pdf-parse v1 does plain text extraction only — no rendering pipeline,
-    // so it doesn't need canvas/DOMMatrix polyfills that break on serverless.
-    const result = await pdfParse(buffer)
-    const text = result.text?.trim()
+    const data = new Uint8Array(await file.arrayBuffer())
+    const text = await extractPdfText(data)
 
     if (!text) {
       return NextResponse.json(
@@ -54,6 +44,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ text, fileName: file.name })
 
   } catch (error: unknown) {
+    if (error instanceof TooManyPagesError) {
+      return NextResponse.json(
+        { error: `This PDF has more than ${MAX_PDF_PAGES} pages. Please upload just your CV.` },
+        { status: 400 }
+      )
+    }
     console.error('[parse-pdf] Error:', error)
     return NextResponse.json(
       { error: 'Could not read this PDF. Try another file, or paste your CV text instead.' },
