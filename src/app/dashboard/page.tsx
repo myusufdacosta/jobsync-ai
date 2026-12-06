@@ -6,6 +6,11 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import AppShell from '@/components/AppShell'
 import AnalysisHistory from '@/components/AnalysisHistory'
+import { identifyUser, resetAnalytics, track } from '@/lib/analytics'
+import { JOB_PASS, PRO_MONTHLY } from '@/lib/pricing'
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
@@ -19,6 +24,8 @@ export default function DashboardPage() {
   const [freeLimit, setFreeLimit] = useState(3)
   const [subStatus, setSubStatus] = useState<string | null>(null)
   const [periodEnd, setPeriodEnd] = useState<string | null>(null)
+  const [subscribed, setSubscribed] = useState(false)
+  const [passUntil, setPassUntil] = useState<string | null>(null)
   // Back from Paystack checkout: the webhook may take a few seconds. Only read
   // in the browser; the banner renders after loading, so there's no hydration mismatch.
   const [justUpgraded] = useState(
@@ -41,6 +48,8 @@ export default function DashboardPage() {
     ])
 
     setIsPro(Boolean(usage?.is_pro))
+    setSubscribed(Boolean(usage?.subscribed))
+    setPassUntil(usage?.pass_until ?? null)
     setAnalysesUsed(usage?.used ?? 0)
     if (usage?.limit) setFreeLimit(usage.limit)
     setSubStatus(subscription?.status ?? null)
@@ -54,20 +63,31 @@ export default function DashboardPage() {
       if (!user) { router.push('/login'); return }
       setEmail(user.email || '')
       setUserId(user.id)
+      identifyUser(user.id)
       await loadSubscription(user.id)
     }
     getUser()
   }, [supabase, router, loadSubscription])
 
+  useEffect(() => {
+    if (justUpgraded) track('checkout_returned', { product: new URLSearchParams(window.location.search).get('product') })
+  }, [justUpgraded])
+
   const handleLogout = async () => {
     await supabase.auth.signOut()
+    resetAnalytics()
     router.push('/login')
   }
 
-  const handleUpgrade = async () => {
+  const handleUpgrade = async (product: 'pro' | 'pass') => {
     setUpgrading(true)
+    track('checkout_started', { product })
     try {
-      const res = await fetch('/api/paystack/initialize', { method: 'POST' })
+      const res = await fetch('/api/paystack/initialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ product }),
+      })
       const data = await res.json()
 
       if (!res.ok) {
@@ -147,34 +167,74 @@ export default function DashboardPage() {
 
         {/* Upgrade card — free-tier users only */}
         {!subLoading && !isPro && (
-          <div className="mb-6 bg-gradient-to-r from-purple-600/20 to-purple-500/10 border border-purple-500/30 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
+          <div id="upgrade" className="mb-6 bg-gradient-to-r from-purple-600/20 to-purple-500/10 border border-purple-500/30 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4 scroll-mt-8">
             <div>
               <h3 className="text-white font-semibold mb-1">
                 {analysesUsed >= FREE_LIMIT
                   ? "You've used all your free analyses this month"
                   : `${FREE_LIMIT - analysesUsed} free ${FREE_LIMIT - analysesUsed === 1 ? 'analysis' : 'analyses'} left this month`}
               </h3>
-              <p className="text-white/50 text-sm">Upgrade to Pro for unlimited analyses — R99/month, cancel anytime.</p>
+              <p className="text-white/50 text-sm">
+                Go Pro for unlimited analyses, a tailored CV for every job and interview prep — {PRO_MONTHLY.label}/month,
+                or {JOB_PASS.label} once-off for {JOB_PASS.days} days.
+              </p>
             </div>
-            <button
-              onClick={handleUpgrade}
-              disabled={upgrading}
-              className="bg-purple-500 hover:bg-purple-400 disabled:opacity-50 text-white font-semibold px-6 py-3 rounded-xl transition-colors whitespace-nowrap"
-            >
-              {upgrading ? 'Redirecting...' : 'Upgrade to Pro'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => handleUpgrade('pro')}
+                disabled={upgrading}
+                className="bg-purple-500 hover:bg-purple-400 disabled:opacity-50 text-white font-semibold px-5 py-3 rounded-xl transition-colors whitespace-nowrap"
+              >
+                {upgrading ? 'Redirecting...' : `Pro — ${PRO_MONTHLY.label}/month`}
+              </button>
+              <button
+                onClick={() => handleUpgrade('pass')}
+                disabled={upgrading}
+                className="bg-white/10 hover:bg-white/15 border border-white/10 disabled:opacity-50 text-white font-semibold px-5 py-3 rounded-xl transition-colors whitespace-nowrap"
+              >
+                {JOB_PASS.days}-day pass — {JOB_PASS.label}
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Manage subscription card — Pro users only */}
-        {!subLoading && isPro && (
+        {/* Job hunt pass card — pass holders without a subscription */}
+        {!subLoading && isPro && !subscribed && passUntil && (
+          <div id="upgrade" className="mb-6 bg-white/5 border border-white/10 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4 scroll-mt-8">
+            <div>
+              <h3 className="text-white font-semibold mb-1">Your job hunt pass is active</h3>
+              <p className="text-white/50 text-sm">
+                Everything in Pro until {formatDate(passUntil)}. It won&apos;t renew — add more days or switch to monthly any time.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => handleUpgrade('pass')}
+                disabled={upgrading}
+                className="bg-white/10 hover:bg-white/15 border border-white/10 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors whitespace-nowrap"
+              >
+                {upgrading ? 'Redirecting...' : `Add ${JOB_PASS.days} days — ${JOB_PASS.label}`}
+              </button>
+              <button
+                onClick={() => handleUpgrade('pro')}
+                disabled={upgrading}
+                className="bg-purple-500 hover:bg-purple-400 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-colors whitespace-nowrap"
+              >
+                Switch to monthly — {PRO_MONTHLY.label}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Manage subscription card — subscribers only */}
+        {!subLoading && subscribed && (
           <div className="mb-6 bg-white/5 border border-white/10 rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
             <div>
               <h3 className="text-white font-semibold mb-1">You&apos;re on JobSync AI Pro</h3>
               <p className="text-white/50 text-sm">
                 {isEnding
                   ? `Cancelled — Pro stays active${periodEndLabel ? ` until ${periodEndLabel}` : ' until the end of your billing period'}. `
-                  : 'Unlimited analyses, R99/month. '}
+                  : `Unlimited analyses, ${PRO_MONTHLY.label}/month. `}
                 <Link href="/refund-policy" className="text-purple-400 hover:text-purple-300 underline">
                   View refund &amp; cancellation policy
                 </Link>

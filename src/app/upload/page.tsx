@@ -5,6 +5,8 @@ import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import AppShell, { BackLink } from '@/components/AppShell'
 import { MAX_CV_CHARS } from '@/lib/limits'
+import { clearPendingPart, usePendingPreview } from '@/lib/pending-preview'
+import { track } from '@/lib/analytics'
 
 export default function UploadPage() {
   const [cvText, setCvText] = useState('')
@@ -16,6 +18,7 @@ export default function UploadPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
   const [supabase] = useState(createClient)
+  const pending = usePendingPreview()
 
   const tooLong = cvText.length > MAX_CV_CHARS
 
@@ -78,6 +81,7 @@ export default function UploadPage() {
       setError('Could not save your CV. Please try again.')
       setUploading(false)
     } else {
+      track('cv_saved', { source: pdfFileName ? 'pdf' : 'text' })
       router.push(`/analysis?cv=${data.id}`)
     }
   }
@@ -90,6 +94,18 @@ export default function UploadPage() {
           <h1 className="text-3xl font-bold text-white mb-2">Add Your CV</h1>
           <p className="text-white/50">Choose how you want to add your CV</p>
         </div>
+
+        {pending?.cvText && !cvText && (
+          <div className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-4 mb-6 flex items-center justify-between gap-4">
+            <p className="text-purple-200 text-sm">You pasted a CV on the home page.</p>
+            <button
+              onClick={() => { setCvText(pending.cvText); setTab('paste'); clearPendingPart('cvText') }}
+              className="text-purple-200 hover:text-white text-sm font-medium underline whitespace-nowrap"
+            >
+              Use that CV
+            </button>
+          </div>
+        )}
 
         <div className="flex gap-2 mb-6">
           <button

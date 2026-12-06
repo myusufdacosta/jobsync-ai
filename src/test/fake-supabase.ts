@@ -15,7 +15,8 @@ type Responder = (call: Call) => Result | undefined
 export function createFakeSupabase(respond: Responder = () => undefined) {
   const calls: Call[] = []
   const rpcCalls: string[] = []
-  let rpcResponder: (name: string) => Result = () => ({ data: null, error: null })
+  const rpcArgs: { name: string; args: unknown }[] = []
+  let rpcResponder: (name: string, args?: unknown) => Result = () => ({ data: null, error: null })
 
   function builder(table: string) {
     const call: Call = { table, op: 'select', filters: {} }
@@ -47,9 +48,10 @@ export function createFakeSupabase(respond: Responder = () => undefined) {
 
   const client = {
     from: (table: string) => builder(table),
-    rpc: (name: string) => {
+    rpc: (name: string, args?: unknown) => {
       rpcCalls.push(name)
-      const r = rpcResponder(name)
+      rpcArgs.push({ name, args })
+      const r = rpcResponder(name, args)
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null })
     },
     auth: {
@@ -61,7 +63,8 @@ export function createFakeSupabase(respond: Responder = () => undefined) {
     client,
     calls,
     rpcCalls,
-    onRpc(fn: (name: string) => Result) { rpcResponder = fn },
+    rpcArgs,
+    onRpc(fn: (name: string, args?: unknown) => Result) { rpcResponder = fn },
     setUser(user: { id: string; email?: string } | null) {
       client.auth.getUser = async () => ({ data: { user } })
     },

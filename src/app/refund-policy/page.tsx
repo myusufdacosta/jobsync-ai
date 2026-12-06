@@ -14,7 +14,7 @@ export default function RefundPolicyPage() {
 
       <div className="max-w-3xl mx-auto px-8 py-16">
         <h1 className="text-4xl font-bold text-white mb-3">Refund &amp; Cancellation Policy</h1>
-        <p className="text-white/40 text-sm mb-12">Last updated: July 2026</p>
+        <p className="text-white/40 text-sm mb-12">Last updated: December 2026</p>
 
         <div className="space-y-8 text-white/70 leading-relaxed">
           <section>
@@ -25,6 +25,15 @@ export default function RefundPolicyPage() {
                 dashboard
               </Link>. Cancellation takes effect at the end of your current billing period —
               you&apos;ll keep full Pro access until then, and you won&apos;t be charged again after that.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-white font-semibold text-lg mb-3">Job hunt pass</h2>
+            <p>
+              The job hunt pass is a single payment for 30 days of Pro access. It doesn&apos;t renew,
+              so there&apos;s nothing to cancel — it simply ends after 30 days. Buying another pass
+              adds 30 days after your current one ends. Unused days aren&apos;t refunded.
             </p>
           </section>
 

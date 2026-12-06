@@ -122,3 +122,111 @@ export const interviewPrepFormat = jsonSchemaOutputFormat({
 } as const)
 
 export const clampScore = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
+
+const breakdownSchema = {
+  type: 'array',
+  description: `Exactly four items, one per label, in this order: ${BREAKDOWN_LABELS.join(', ')}.`,
+  items: {
+    type: 'object',
+    properties: {
+      label: { type: 'string', enum: [...BREAKDOWN_LABELS] },
+      score: { type: 'integer', description: '0-100' },
+      note: { type: 'string', description: 'One short sentence explaining the score.' },
+    },
+    required: ['label', 'score', 'note'],
+    additionalProperties: false,
+  },
+} as const
+
+export const tailoredCvFormat = jsonSchemaOutputFormat({
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: "The candidate's name as written in the CV." },
+    contact_line: {
+      type: 'string',
+      description: 'Contact details from the CV on one line, separated by " · ". Empty if none.',
+    },
+    summary: { type: 'string', description: 'A 2-4 sentence professional summary aimed at this job.' },
+    sections: {
+      type: 'array',
+      description:
+        'The CV sections in the best order for this job, e.g. Experience, Skills, Education, Certifications. ' +
+        'Keep every real role, qualification and date from the CV.',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          entries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                heading: { type: 'string', description: 'e.g. the job title or qualification. Empty for a plain list.' },
+                subheading: { type: 'string', description: 'e.g. "Company · Jan 2022 – Present". Empty if not applicable.' },
+                bullets: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['heading', 'subheading', 'bullets'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['title', 'entries'],
+        additionalProperties: false,
+      },
+    },
+    changes: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '3-6 short notes on the main changes made, so the candidate can check them.',
+    },
+  },
+  required: ['name', 'contact_line', 'summary', 'sections', 'changes'],
+  additionalProperties: false,
+} as const)
+
+export const rescoreFormat = jsonSchemaOutputFormat({
+  type: 'object',
+  properties: {
+    ats_score: { type: 'integer', description: 'Overall match between the CV and the job for an ATS, 0-100.' },
+    score_breakdown: breakdownSchema,
+    missing_keywords: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Important skills or terms from the job that this CV still lacks, most important first (up to 10).',
+    },
+    summary: { type: 'string', description: 'One or two sentences on what changed compared with the previous version and what is left to fix.' },
+  },
+  required: ['ats_score', 'score_breakdown', 'missing_keywords', 'summary'],
+  additionalProperties: false,
+} as const)
+
+export const previewFormat = jsonSchemaOutputFormat({
+  type: 'object',
+  properties: {
+    job_title: { type: 'string' },
+    ats_score: { type: 'integer', description: 'Overall match between the CV and the job for an ATS, 0-100.' },
+    verdict: { type: 'string', description: 'One or two plain sentences summing up the match.' },
+    top_missing_keywords: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'The 3 most important skills or terms from the job that the CV lacks.',
+    },
+  },
+  required: ['job_title', 'ats_score', 'verdict', 'top_missing_keywords'],
+  additionalProperties: false,
+} as const)
+
+export const jobExtractFormat = jsonSchemaOutputFormat({
+  type: 'object',
+  properties: {
+    found: { type: 'boolean', description: 'False if the page does not contain a job advert.' },
+    job_title: { type: 'string' },
+    company: { type: 'string' },
+    description: {
+      type: 'string',
+      description: 'The full job advert text (duties, requirements, benefits, location), copied from the page without rewording.',
+    },
+  },
+  required: ['found', 'job_title', 'company', 'description'],
+  additionalProperties: false,
+} as const)

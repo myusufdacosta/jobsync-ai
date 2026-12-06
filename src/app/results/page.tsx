@@ -9,15 +9,19 @@ import AnalysisReport from '@/components/AnalysisReport'
 import CoverLetterPanel from '@/components/CoverLetterPanel'
 import InterviewPrepPanel from '@/components/InterviewPrepPanel'
 import StatusSelect from '@/components/StatusSelect'
-import { jobLabel, rowToAnalysis, type AnalysisRow } from '@/lib/analysis'
+import TailoredCvPanel from '@/components/TailoredCvPanel'
+import RescorePanel from '@/components/RescorePanel'
+import { jobLabel, rowToAnalysis, type AnalysisRow, type Rescore } from '@/lib/analysis'
 
 const COLUMNS =
   'id, cv_id, created_at, job_title, company, ats_score, missing_keywords, optimized_cv, cover_letter, ' +
-  'result, status, interview_prep, cover_letter_regenerations'
+  'result, status, interview_prep, cover_letter_regenerations, tailored_cv, rescore_count'
 
 function ResultsContent() {
   const [row, setRow] = useState<AnalysisRow | null>(null)
   const [isPro, setIsPro] = useState(false)
+  const [rescores, setRescores] = useState<Rescore[]>([])
+  const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(true)
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -31,11 +35,17 @@ function ResultsContent() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.push('/login'); return }
 
-      const [{ data }, { data: usage }] = await Promise.all([
+      const [{ data }, { data: usage }, { data: rescoreRows }] = await Promise.all([
         supabase.from('analyses').select(COLUMNS).eq('id', id).eq('user_id', user.id).maybeSingle(),
         supabase.rpc('get_usage'),
+        supabase
+          .from('rescores')
+          .select('id, created_at, ats_score, score_breakdown, missing_keywords, summary')
+          .eq('analysis_id', id)
+          .order('created_at', { ascending: true }),
       ])
       setRow(data as AnalysisRow | null)
+      setRescores((rescoreRows ?? []) as Rescore[])
       setIsPro(Boolean(usage?.is_pro))
       setLoading(false)
     }
@@ -72,6 +82,27 @@ function ResultsContent() {
               />
             ) : undefined
           }
+        />
+
+        <TailoredCvPanel
+          analysisId={row.id}
+          initial={row.tailored_cv}
+          isPro={isPro}
+          fileName={`CV - ${title}`}
+          onRescore={(text) => {
+            setDraft(text)
+            document.getElementById('rescore')?.scrollIntoView({ behavior: 'smooth' })
+          }}
+        />
+
+        <RescorePanel
+          analysisId={row.id}
+          originalScore={row.ats_score}
+          initial={rescores}
+          used={row.rescore_count ?? 0}
+          isPro={isPro}
+          draft={draft}
+          onDraftChange={setDraft}
         />
 
         <InterviewPrepPanel analysisId={row.id} initial={row.interview_prep} isPro={isPro} />

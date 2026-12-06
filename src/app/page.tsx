@@ -1,11 +1,17 @@
 import Link from 'next/link'
 import AnalysisReport from '@/components/AnalysisReport'
 import { SAMPLE_ANALYSIS } from '@/lib/sample-analysis'
+import PreviewBox from '@/components/PreviewBox'
+import { JOB_PASS, PRO_MONTHLY } from '@/lib/pricing'
 
 const FEATURES = [
   { icon: '🎯', title: 'ATS score + breakdown', desc: 'See exactly why you scored what you did' },
   { icon: '✍️', title: 'Line-by-line rewrites', desc: 'Your own CV lines, rewritten for the job' },
+  { icon: '📄', title: 'Tailored CV download', desc: 'Your whole CV rewritten for the job, as a Word file' },
   { icon: '📝', title: 'Tailored cover letter', desc: 'Edit it, change the tone, download as Word or PDF' },
+  { icon: '📈', title: 'Re-score after edits', desc: 'Watch your score climb as you fix your CV' },
+  { icon: '🔗', title: 'Paste a job link', desc: 'Import adverts from job sites in one click' },
+  { icon: '🎤', title: 'Interview prep', desc: 'Likely questions, with answers from your CV' },
   { icon: '📋', title: 'Application tracker', desc: 'Every job you analyse, from applied to offer' },
 ]
 
@@ -14,27 +20,41 @@ const PLANS = [
     name: 'Free',
     price: 'R0',
     period: 'forever',
-    cta: 'Start free',
+    badge: null,
     highlight: false,
     items: [
       '3 analyses a month',
       'ATS score, breakdown and missing keywords',
       'Line-by-line CV rewrites',
       'Cover letter with 2 rewrites per job',
+      '3 re-scores per job',
       'Application tracker',
     ],
   },
   {
+    name: 'Job hunt pass',
+    price: JOB_PASS.label,
+    period: `once-off, ${JOB_PASS.days} days`,
+    badge: 'No subscription',
+    highlight: false,
+    items: [
+      `Everything in Pro for ${JOB_PASS.days} days`,
+      'Pay once — nothing renews',
+      `Buy again any time to add another ${JOB_PASS.days} days`,
+    ],
+  },
+  {
     name: 'Pro',
-    price: 'R99',
+    price: PRO_MONTHLY.label,
     period: 'per month',
-    cta: 'Start free, upgrade anytime',
+    badge: 'For active job hunters',
     highlight: true,
     items: [
       'Unlimited analyses',
-      'Everything in Free',
-      'Interview prep: likely questions and answers for each job',
+      'Your whole CV tailored for each job, as a Word download',
+      'Interview prep: likely questions and answers',
       'Cover letter with 10 rewrites per job',
+      '20 re-scores per job',
       'Cancel anytime from your dashboard',
     ],
   },
@@ -43,7 +63,7 @@ const PLANS = [
 const FAQ = [
   {
     q: 'What happens to my CV?',
-    a: 'It’s stored in your private account so you can reuse it, and only you can see it. We never sell it or share it with recruiters. It’s sent to our AI provider only to produce your analysis.',
+    a: 'It’s stored in your private account so you can reuse it, and only you can see it. We never sell it or share it with recruiters. It’s sent to our AI provider only to produce your analysis. We use analytics and error tracking to improve the app; they never include the contents of your CV.',
   },
   {
     q: 'Will the AI make things up?',
@@ -52,6 +72,10 @@ const FAQ = [
   {
     q: 'What is an ATS score?',
     a: 'Many companies use Applicant Tracking Systems to filter CVs before a person reads them. The score estimates how well your CV matches the job’s requirements and keywords.',
+  },
+  {
+    q: 'What’s the difference between the pass and Pro?',
+    a: `The ${JOB_PASS.days}-day pass (${JOB_PASS.label}) is a single payment that gives you everything in Pro and then simply ends — nothing renews. Pro (${PRO_MONTHLY.label}/month) renews monthly until you cancel.`,
   },
   {
     q: 'Can I cancel Pro?',
@@ -93,18 +117,27 @@ export default function LandingPage() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/signup" className="w-full sm:w-auto bg-purple-600 hover:bg-purple-500 text-white font-semibold px-8 py-4 rounded-xl transition-colors text-lg">
-              Analyse your CV free →
-            </Link>
+            <a href="#try" className="w-full sm:w-auto bg-purple-600 hover:bg-purple-500 text-white font-semibold px-8 py-4 rounded-xl transition-colors text-lg">
+              Score my CV free →
+            </a>
             <a href="#example" className="w-full sm:w-auto bg-white/5 hover:bg-white/10 border border-white/10 text-white font-semibold px-8 py-4 rounded-xl transition-colors text-lg">
               See an example
             </a>
           </div>
-          <p className="text-white/30 text-sm mt-4">3 free analyses a month · No card required</p>
+          <p className="text-white/30 text-sm mt-4">Try it without an account · 3 free full analyses a month</p>
+        </section>
+
+        {/* Try it */}
+        <section id="try" className="mb-24 scroll-mt-8 max-w-4xl mx-auto">
+          <div className="text-center mb-6">
+            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2">Try it now — no account needed</h2>
+            <p className="text-white/50">Paste your CV and a job, and get your score in seconds.</p>
+          </div>
+          <PreviewBox />
         </section>
 
         {/* Features */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mb-24">
+        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-24">
           {FEATURES.map((item) => (
             <div key={item.title} className="bg-white/5 border border-white/10 rounded-2xl p-6">
               <div className="text-2xl mb-3" aria-hidden>{item.icon}</div>
@@ -152,7 +185,7 @@ export default function LandingPage() {
             <h2 className="text-3xl font-bold text-white mb-3">Simple pricing</h2>
             <p className="text-white/50">Start free. Upgrade when you&apos;re applying seriously.</p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
             {PLANS.map((plan) => (
               <div
                 key={plan.name}
@@ -162,7 +195,7 @@ export default function LandingPage() {
               >
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-white font-semibold text-lg">{plan.name}</h3>
-                  {plan.highlight && <span className="text-xs font-semibold text-purple-200 bg-purple-500/30 px-3 py-1 rounded-full">For active job hunters</span>}
+                  {plan.badge && <span className="text-xs font-semibold text-purple-200 bg-purple-500/30 px-3 py-1 rounded-full whitespace-nowrap">{plan.badge}</span>}
                 </div>
                 <div className="mb-6">
                   <span className="text-4xl font-bold text-white">{plan.price}</span>
@@ -181,7 +214,7 @@ export default function LandingPage() {
                     plan.highlight ? 'bg-purple-600 hover:bg-purple-500 text-white' : 'bg-white/10 hover:bg-white/15 text-white'
                   }`}
                 >
-                  {plan.cta}
+                  {plan.name === 'Free' ? 'Start free' : 'Start free, upgrade anytime'}
                 </Link>
               </div>
             ))}

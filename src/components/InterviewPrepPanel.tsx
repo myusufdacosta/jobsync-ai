@@ -85,8 +85,8 @@ export default function InterviewPrepPanel({
             ))}
           </div>
           <div className="absolute inset-0 flex items-center justify-center">
-            <Link href="/dashboard" className="bg-purple-600 hover:bg-purple-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors">
-              Unlock with Pro — R99/month
+            <Link href="/dashboard#upgrade" className="bg-purple-600 hover:bg-purple-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors">
+              Unlock with Pro or a 30-day pass
             </Link>
           </div>
         </div>

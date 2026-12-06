@@ -1,6 +1,6 @@
 // Browser-only helpers to download a cover letter as Word or print it to PDF.
 
-function fileSafe(name: string) {
+export function fileSafe(name: string) {
   return name.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'cover-letter'
 }
 
@@ -18,17 +18,19 @@ export async function downloadDocx(letter: string, name: string) {
       })
     )
   const doc = new Document({ sections: [{ children: paragraphs }] })
-  const blob = await Packer.toBlob(doc)
+  saveBlob(await Packer.toBlob(doc), `${fileSafe(name)}.docx`)
+}
 
+export function saveBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `${fileSafe(name)}.docx`
+  a.download = fileName
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // Opens a clean page with just the letter and the browser's print dialog,

@@ -140,4 +140,40 @@ describe('Paystack webhook', () => {
     expect(res.status).toBe(200)
     expect(writes()).toHaveLength(0)
   })
+
+  describe('job hunt pass', () => {
+    const passCharge = (data: object) => signedRequest({
+      event: 'charge.success',
+      data: { reference: 'ref-1', amount: 4900, currency: 'ZAR', metadata: { user_id: 'user-1', product: 'job_pass' }, customer: { customer_code: 'CUS_1' }, ...data },
+    })
+
+    it('records the pass and leaves the subscription alone', async () => {
+      const res = await POST(passCharge({}))
+      expect(res.status).toBe(200)
+      expect(fake.rpcArgs).toEqual([{
+        name: 'record_job_pass',
+        args: { p_user_id: 'user-1', p_reference: 'ref-1', p_amount: 4900, p_days: 30 },
+      }])
+      expect(writes()).toHaveLength(0)
+    })
+
+    it('reads metadata sent as a JSON string', async () => {
+      await POST(passCharge({ metadata: JSON.stringify({ user_id: 'user-2', product: 'job_pass' }) }))
+      expect(fake.rpcArgs[0].args).toMatchObject({ p_user_id: 'user-2' })
+    })
+
+    it('ignores a pass charge for less than the price', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const res = await POST(passCharge({ amount: 100 }))
+      expect(res.status).toBe(200)
+      expect(fake.rpcArgs).toHaveLength(0)
+      expect(writes()).toHaveLength(0)
+    })
+
+    it('returns 500 so Paystack retries when recording fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      fake.onRpc(() => ({ error: { message: 'db down' } }))
+      expect((await POST(passCharge({}))).status).toBe(500)
+    })
+  })
 })

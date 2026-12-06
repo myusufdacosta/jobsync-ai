@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { track } from '@/lib/analytics'
 
 export default function SignupPage() {
   const [email, setEmail] = useState('')
@@ -26,10 +27,12 @@ export default function SignupPage() {
       setError(error.message)
       setLoading(false)
     } else if (!data.session) {
+      track('signup_completed', { confirm_email: true })
       // Email confirmation is on: there's no session until the link is clicked.
       setCheckEmail(true)
       setLoading(false)
     } else {
+      track('signup_completed', { confirm_email: false })
       router.push('/dashboard')
     }
   }

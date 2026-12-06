@@ -70,6 +70,8 @@ export type AnalysisRow = {
   status: ApplicationStatus
   interview_prep: InterviewPrep | null
   cover_letter_regenerations: number
+  tailored_cv: TailoredCv | null
+  rescore_count: number
 }
 
 // Turns a saved row into the shape the report renders. Older rows have no
@@ -97,3 +99,39 @@ export function jobLabel(a: { job_title?: string | null; company?: string | null
   const title = a.job_title?.trim() || 'Untitled role'
   return a.company?.trim() ? `${title} · ${a.company.trim()}` : title
 }
+
+// A full CV rewritten for one job (Pro). Built only from the original CV.
+export type TailoredCvEntry = { heading: string; subheading: string; bullets: string[] }
+export type TailoredCvSection = { title: string; entries: TailoredCvEntry[] }
+export type TailoredCv = {
+  name: string
+  contact_line: string
+  summary: string
+  sections: TailoredCvSection[]
+  changes: string[]
+}
+
+// Plain-text version, for re-scoring or pasting elsewhere.
+export function tailoredCvToText(cv: TailoredCv) {
+  const lines: string[] = [cv.name, cv.contact_line, '', cv.summary]
+  for (const section of cv.sections) {
+    lines.push('', section.title.toUpperCase())
+    for (const entry of section.entries) {
+      if (entry.heading) lines.push(entry.heading)
+      if (entry.subheading) lines.push(entry.subheading)
+      for (const bullet of entry.bullets) lines.push(`• ${bullet}`)
+    }
+  }
+  return lines.filter((l, i, all) => !(l === '' && all[i - 1] === '')).join('\n').trim()
+}
+
+// The same job scored again against an edited CV.
+export type Rescore = {
+  id: string
+  created_at: string
+  ats_score: number
+  score_breakdown: BreakdownItem[]
+  missing_keywords: string[]
+  summary: string
+}
+export const RESCORE_LIMITS = { free: 3, pro: 20 } as const

@@ -9,8 +9,19 @@ import { MAX_JOB_CHARS } from '@/lib/limits'
 import AnalysisReport from '@/components/AnalysisReport'
 import { readNdjson } from '@/lib/ndjson'
 import type { PartialAnalysis } from '@/lib/analysis'
+import { clearPendingPart, usePendingPreview } from '@/lib/pending-preview'
+import { track } from '@/lib/analytics'
 
-type CvOption = { id: string; file_url: string | null; created_at: string }
+// Only the site name goes to analytics, never the full link.
+function safeHost(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return 'invalid'
+  }
+}
+
+type CvOption ={ id: string; file_url: string | null; created_at: string }
 
 function cvLabel(cv: CvOption) {
   const name = cv.file_url && cv.file_url !== 'text-only' ? cv.file_url : 'Pasted text'
@@ -31,6 +42,36 @@ function AnalysisContent() {
   const searchParams = useSearchParams()
   const requestedCv = searchParams.get('cv')
   const [supabase] = useState(createClient)
+  const pending = usePendingPreview()
+  const [jobUrl, setJobUrl] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importMessage, setImportMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const handleImport = async () => {
+    if (!jobUrl.trim()) return
+    setImporting(true)
+    setImportMessage(null)
+    try {
+      const res = await fetch('/api/import-job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: jobUrl }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setImportMessage({ ok: false, text: data.error || 'Could not import that link. Paste the advert instead.' })
+        track('job_import_failed', { host: safeHost(jobUrl) })
+        return
+      }
+      setJobDescription(data.jobDescription)
+      setImportMessage({ ok: true, text: `Imported${data.jobTitle ? `: ${data.jobTitle}` : ''}. Check it below before you analyse.` })
+      track('job_imported', { host: safeHost(jobUrl) })
+    } catch {
+      setImportMessage({ ok: false, text: 'Could not reach the server. Paste the advert instead.' })
+    } finally {
+      setImporting(false)
+    }
+  }
 
   useEffect(() => {
     const loadCvs = async () => {
@@ -81,12 +122,13 @@ function AnalysisContent() {
         return stop(data.error || 'Something went wrong. Please try again.')
       }
 
+      track('analysis_started')
       let finished = false
       await readNdjson(res.body, (raw) => {
         const event = raw as { type: string; data?: PartialAnalysis; analysisId?: string; error?: string }
         if (event.type === 'partial' && event.data) setPartial(event.data)
-        if (event.type === 'error') { finished = true; stop(event.error || 'Something went wrong. Please try again.') }
-        if (event.type === 'done' && event.analysisId) { finished = true; router.replace(`/results?id=${event.analysisId}`) }
+        if (event.type === 'error') { finished = true; track('analysis_failed'); stop(event.error || 'Something went wrong. Please try again.') }
+        if (event.type === 'done' && event.analysisId) { finished = true; track('analysis_completed'); router.replace(`/results?id=${event.analysisId}`) }
       })
       if (!finished) stop('The connection dropped before the analysis finished. Check your dashboard — it may still have been saved.')
     } catch {
@@ -154,6 +196,45 @@ function AnalysisContent() {
             </div>
           </div>
         )}
+
+        {pending?.jobDescription && !jobDescription && (
+          <div className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-4 mb-6 flex items-center justify-between gap-4">
+            <p className="text-purple-200 text-sm">You pasted a job on the home page.</p>
+            <button
+              onClick={() => { setJobDescription(pending.jobDescription); clearPendingPart('jobDescription') }}
+              className="text-purple-200 hover:text-white text-sm font-medium underline whitespace-nowrap"
+            >
+              Use that job
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => { e.preventDefault(); handleImport() }}
+          className="flex flex-col sm:flex-row gap-3 mb-2"
+        >
+          <label htmlFor="job-url" className="sr-only">Link to the job advert</label>
+          <input
+            id="job-url"
+            type="url"
+            inputMode="url"
+            value={jobUrl}
+            onChange={(e) => setJobUrl(e.target.value)}
+            placeholder="Paste a link to the advert (PNet, Careers24, LinkedIn…)"
+            className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/25 text-sm focus:outline-none focus:border-purple-500"
+          />
+          <button
+            type="submit"
+            disabled={!jobUrl.trim() || importing}
+            className="shrink-0 bg-white/10 hover:bg-white/15 border border-white/10 text-white text-sm font-medium px-5 py-3 rounded-xl transition-colors disabled:opacity-50"
+          >
+            {importing ? 'Importing…' : 'Import job'}
+          </button>
+        </form>
+        {importMessage && (
+          <p className={`text-sm mb-2 ${importMessage.ok ? 'text-green-300' : 'text-yellow-300'}`}>{importMessage.text}</p>
+        )}
+        <p className="text-white/30 text-xs mb-4">…or paste the job description below.</p>
 
         <div className="bg-white/5 border border-white/10 rounded-2xl p-1">
           <textarea

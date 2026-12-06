@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase-admin'
+import { JOB_PASS, JOB_PASS_PRODUCT } from '@/lib/pricing'
+import { reportError } from '@/lib/monitoring'
 
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY!
 
@@ -10,7 +12,9 @@ type Admin = ReturnType<typeof createAdminClient>
 // because shapes differ between event types.
 type PaystackData = {
   reference?: string
-  metadata?: { user_id?: string } | null
+  amount?: number
+  currency?: string
+  metadata?: { user_id?: string; product?: string } | string | null
   customer?: { customer_code?: string; metadata?: { user_id?: string } | null }
   subscription_code?: string
   email_token?: string
@@ -37,8 +41,24 @@ function verifySignature(rawBody: string, signature: string | null) {
 
 // Renewal charges and invoice events don't reliably carry the metadata from
 // the first checkout, so fall back to the Paystack customer code we stored.
+// Paystack usually sends metadata as an object, but it can arrive as a
+// JSON string depending on how the transaction was created.
+function metadataOf(data: PaystackData): { user_id?: string; product?: string } {
+  const m = data?.metadata
+  if (!m) return {}
+  if (typeof m === 'string') {
+    try {
+      const parsed = JSON.parse(m)
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  return m
+}
+
 async function resolveUserId(supabase: Admin, data: PaystackData): Promise<string | null> {
-  const fromMetadata = data?.metadata?.user_id ?? data?.customer?.metadata?.user_id
+  const fromMetadata = metadataOf(data).user_id ?? data?.customer?.metadata?.user_id
   if (fromMetadata) return fromMetadata
 
   const customerCode = data?.customer?.customer_code
@@ -75,6 +95,30 @@ export async function POST(request: NextRequest) {
     switch (event.event) {
       // First checkout and every renewal.
       case 'charge.success': {
+        // Once-off job hunt pass: record it and leave the subscription alone.
+        if (metadataOf(data).product === JOB_PASS_PRODUCT) {
+          const userId = metadataOf(data).user_id
+          if (!userId || !data.reference) {
+            console.warn('[paystack] job pass charge with no user or reference', data?.reference)
+            break
+          }
+          if ((data.amount ?? 0) < JOB_PASS.cents || (data.currency && data.currency !== 'ZAR')) {
+            console.warn('[paystack] job pass charge with unexpected amount', data.reference, data.amount, data.currency)
+            reportError(new Error('Job pass charge with unexpected amount'), { reference: data.reference, amount: data.amount, currency: data.currency })
+            break
+          }
+          check(
+            await supabase.rpc('record_job_pass', {
+              p_user_id: userId,
+              p_reference: data.reference,
+              p_amount: data.amount,
+              p_days: JOB_PASS.days,
+            }),
+            'record_job_pass'
+          )
+          break
+        }
+
         const userId = await resolveUserId(supabase, data)
         if (!userId) {
           console.warn('[paystack] charge.success with no resolvable user', data?.reference)
@@ -192,6 +236,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     console.error('[paystack] Webhook processing error:', event?.event, message)
+    reportError(error, { event: event?.event })
     // Non-2xx so Paystack retries. Every handler above is safe to re-run.
     return NextResponse.json({ error: 'Webhook processing failed' }, { status: 500 })
   }
